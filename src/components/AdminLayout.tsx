@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import Logo from "@/components/Logo";
 import NotificationBell from "@/components/NotificationBell";
+import QuickNavigate from "@/components/QuickNavigate";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
   SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem,
@@ -157,7 +158,10 @@ const AdminLayout = () => {
                 <Logo height={26} priority />
               </div>
             </div>
-            <NotificationBell />
+            <div className="flex items-center gap-2">
+              <QuickNavigate />
+              <NotificationBell />
+            </div>
           </header>
 
           <main className="flex-1 container py-6 pb-20 md:pb-6">
