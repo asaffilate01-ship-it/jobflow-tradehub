@@ -173,7 +173,7 @@ const App = () => (
                 </ProtectedRoute>
               } />
               <Route path="/post-job" element={
-                <ProtectedRoute>
+                <ProtectedRoute allowedRoles={["customer", "admin"]}>
                   <PostJobPage />
                 </ProtectedRoute>
               } />

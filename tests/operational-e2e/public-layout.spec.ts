@@ -21,3 +21,17 @@ test("phone navigation exposes an accessible menu that closes with Escape", asyn
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false");
 });
+
+test("job board shows an accessible summary search without a duplicate posting form", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/jobs");
+  await expect(page.getByRole("heading", { name: "Work opportunities, clearly organised." })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Trade, category or town" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Accepting quotes" })).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Accepting quotes" }).click();
+  await expect(page.getByRole("button", { name: "Accepting quotes" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Create job listing" })).toHaveCount(0);
+  const overflow = await page.evaluate(() =>
+    Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(2);
+});
