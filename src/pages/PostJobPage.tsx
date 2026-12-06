@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { Database } from "@/integrations/supabase/types";
 import { usePageMeta } from "@/hooks/use-page-meta";
+import { privateJobLeadAlert } from "@/lib/private-job-alert";
 
 type TradeType = Database["public"]["Enums"]["trade_type"];
 
@@ -101,12 +102,14 @@ const PostJobPage = () => {
       return;
     }
 
-    // Alert matching trades + confirm to the customer
+    // Broadcasts must never include free-text job titles, complete postcodes,
+    // street addresses or customer contact details. RLS governs the job itself.
+    const safeAlert = privateJobLeadAlert();
     await notifyRole({
       audienceRole: "trade",
       jobId: inserted?.id,
-      title: "New job posted",
-      body: `${form.title} — ${form.city} ${form.postcode}`,
+      title: safeAlert.title,
+      body: safeAlert.body,
       link: inserted?.id ? `/jobs/${inserted.id}` : "/jobs",
       type: "job_posted",
     });
@@ -119,7 +122,7 @@ const PostJobPage = () => {
     });
     await logAudit({ action: "job.create", entityType: "job", entityId: inserted?.id, metadata: { trade: form.trade, city: form.city } });
 
-    toast.success("Job posted! Traders will start quoting soon.");
+    toast.success("Job posted. Eligible tradespeople can review your request.");
     navigate("/my-projects");
   };
 
@@ -191,7 +194,11 @@ const PostJobPage = () => {
       <div className="space-y-4">
         <div>
           <label className="text-sm font-medium text-foreground mb-1.5 block">Address *</label>
-          <Input placeholder="Street address" value={form.address_line1} onChange={(e) => set("address_line1", e.target.value)} className="h-12" />
+          <Input placeholder="Street address" value={form.address_line1} onChange={(e) => set("address_line1", e.target.value)} className="h-12" autoComplete="street-address" />
+          <p className="mt-2 text-xs text-muted-foreground" role="note">
+            Your exact job location is needed for site work. Avoid putting names,
+            phone numbers, door codes or private contact details in the project title and description.
+          </p>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -237,7 +244,7 @@ const PostJobPage = () => {
     <div className="min-h-[70vh] flex flex-col">
       {/* Progress bar */}
       <div className="w-full max-w-2xl mx-auto mb-8 px-4">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2" aria-hidden="true">
           {Array.from({ length: totalSteps }).map((_, i) => (
             <div
               key={i}
@@ -247,7 +254,9 @@ const PostJobPage = () => {
             />
           ))}
         </div>
-        <p className="text-xs text-muted-foreground mt-2 text-center">Step {step + 1} of {totalSteps}</p>
+        <p className="text-xs text-muted-foreground mt-2 text-center" role="status" aria-live="polite">
+          Step {step + 1} of {totalSteps}
+        </p>
       </div>
 
       {/* Step content */}
@@ -267,24 +276,24 @@ const PostJobPage = () => {
       </div>
 
       {/* Navigation */}
-      <div className="flex justify-between max-w-2xl mx-auto w-full mt-10 px-4 pb-8">
+      <div className="sticky bottom-0 z-20 mx-auto mt-10 flex w-full max-w-2xl justify-between gap-3 border-t border-border/60 bg-background/95 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur md:static md:border-0 md:bg-transparent md:py-8">
         <Button
           variant="outline"
           onClick={() => setStep((s) => s - 1)}
           disabled={step === 0}
-          className="gap-2"
+          className="min-h-11 gap-2"
         >
           <ArrowLeft className="h-4 w-4" />
           Back
         </Button>
 
         {step < totalSteps - 1 ? (
-          <Button onClick={() => setStep((s) => s + 1)} disabled={!canNext()} className="gap-2 font-semibold">
+          <Button onClick={() => setStep((s) => s + 1)} disabled={!canNext()} className="min-h-11 gap-2 font-semibold">
             Continue
             <ArrowRight className="h-4 w-4" />
           </Button>
         ) : (
-          <Button onClick={handleSubmit} disabled={submitting || !canNext()} className="gap-2 font-semibold">
+          <Button onClick={handleSubmit} disabled={submitting || !canNext()} className="min-h-11 gap-2 font-semibold">
             {submitting ? "Posting…" : "Post Job"}
             <CheckCircle className="h-4 w-4" />
           </Button>
