@@ -5,11 +5,12 @@ import JobsPage from "@/pages/JobsPage";
 
 const mock = vi.hoisted(() => ({
   from: vi.fn(),
+  rpc: vi.fn(),
   useAuth: vi.fn(),
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { from: mock.from },
+  supabase: { from: mock.from, rpc: mock.rpc },
 }));
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: mock.useAuth,
@@ -50,6 +51,7 @@ const renderBoard = () => render(
 describe("jobs board and canonical job posting", () => {
   beforeEach(() => {
     mock.from.mockReset();
+    mock.rpc.mockReset();
     mock.useAuth.mockReturnValue({ user: { id: "customer-1" }, roles: ["customer"] });
     mock.from.mockImplementation((table: string) => {
       if (table !== "jobs") throw new Error("Unexpected private/paid table query: " + table);
@@ -81,6 +83,50 @@ describe("jobs board and canonical job posting", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: /Trade, category or town/ }), { target: { value: "Luton" } });
     expect(screen.getByText(/Builder · Renovations/)).toBeInTheDocument();
     expect(screen.queryByText(/Electrician · Energy retrofit/)).not.toBeInTheDocument();
+  });
+
+
+  it("combines only authorised private rows and protected RPC leads for subscribed traders", async () => {
+    mock.useAuth.mockReturnValue({ user: { id: "trader-2" }, roles: ["trade"] });
+    const selectedFields: string[] = [];
+    mock.from.mockImplementation((table: string) => {
+      if (table === "subscribers") {
+        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({
+          data: { subscribed: true, tier: "basic", subscription_end: null }, error: null,
+        }) }) }) };
+      }
+      if (table === "jobs") {
+        return {
+          select: (fields: string) => {
+            selectedFields.push(fields);
+            return { order: () => ({ limit: async () => ({ data: [], error: null }) }) };
+          },
+        };
+      }
+      throw new Error("Unexpected table: " + table);
+    });
+    mock.rpc.mockResolvedValue({
+      data: [{
+        id: jobs[0].id,
+        title: "Builder project",
+        requested_trade: "builder",
+        city: "Luton",
+        status: "posted",
+        created_at: jobs[0].created_at,
+        project_category: "renovation",
+        postcode_district: "LU3",
+        budget_min: 200,
+        budget_max: 800,
+      }],
+      error: null,
+    });
+    renderBoard();
+    expect(await screen.findByText(/Builder · Renovations/)).toBeInTheDocument();
+    await waitFor(() => expect(mock.rpc).toHaveBeenCalledWith("list_project_job_previews", { p_job_id: null }));
+    expect(selectedFields[0].split(",")).not.toContain("postcode");
+    expect(selectedFields[0].split(",")).not.toContain("address_line1");
+    expect(selectedFields[0].split(",")).not.toContain("title");
+    expect(screen.queryByText("Private Lane 18")).not.toBeInTheDocument();
   });
 
   it("clearly distinguishes fetch failure from an empty job board", async () => {
