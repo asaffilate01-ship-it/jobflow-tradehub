@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import Logo from "@/components/Logo";
 import NotificationBell from "@/components/NotificationBell";
+import QuickNavigate from "@/components/QuickNavigate";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
   SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem,
@@ -163,7 +164,10 @@ const TraderLayout = () => {
                 <Logo height={26} priority />
               </div>
             </div>
-            <NotificationBell />
+            <div className="flex items-center gap-2">
+              <QuickNavigate />
+              <NotificationBell />
+            </div>
           </header>
 
           {/* Main content */}
