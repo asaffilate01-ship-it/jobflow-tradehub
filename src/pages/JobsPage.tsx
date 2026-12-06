@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { BriefcaseBusiness, CheckCircle2, ChevronRight, LockKeyhole, MapPin, Plus, RefreshCw, Search, SlidersHorizontal } from "lucide-react";
+import { BriefcaseBusiness, ChevronDown, ChevronRight, LockKeyhole, MapPin, Plus, RefreshCw, Search, SlidersHorizontal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
-import { categoryLabel, projectCategories } from "@/features/projects/catalog";
+import { projectCategories } from "@/features/projects/catalog";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { filterProjectListings, projectListingTitle } from "@/lib/job-board";
@@ -306,7 +306,7 @@ const JobsPage = () => {
             {visibleCount < filtered.length && (
               <div className="flex justify-center">
                 <Button type="button" variant="outline" className="min-h-11" onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}>
-                  <CheckCircle2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                  <ChevronDown className="mr-2 h-4 w-4" aria-hidden="true" />
                   Show more projects
                 </Button>
               </div>
