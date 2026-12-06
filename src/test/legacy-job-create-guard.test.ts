@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const jobBoard = readFileSync(new URL("../pages/JobsPage.tsx", import.meta.url), "utf8");
+const routes = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
 
 describe("one canonical Craftvaro job-posting workflow", () => {
   it("does not allow an inline insert that bypasses privacy review and notifications", () => {
@@ -10,6 +11,10 @@ describe("one canonical Craftvaro job-posting workflow", () => {
     expect(jobBoard).not.toContain("handlePostJob");
     expect(jobBoard).not.toContain("showForm");
     expect(jobBoard).toContain('to="/post-job"');
+  });
+
+  it("restricts the reviewed posting route to customer/admin roles", () => {
+    expect(routes).toMatch(/path="\/post-job"[\\s\\S]{0,130}allowedRoles=\\{\\["customer", "admin"\\]\\}/);
   });
 
   it("does not fetch raw address, postcode, description or original customer title into general listing cards", () => {
