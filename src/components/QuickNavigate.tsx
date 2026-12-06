@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowUpRight, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DialogTitle } from "@/components/ui/dialog";
+import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   CommandDialog, CommandEmpty, CommandGroup, CommandInput,
   CommandItem, CommandList, CommandShortcut,
@@ -71,6 +71,7 @@ const QuickNavigate = ({ compact = false }: { compact?: boolean }) => {
       </Button>
       <CommandDialog open={open} onOpenChange={setOpen}>
         <DialogTitle className="sr-only">Navigate Craftvaro</DialogTitle>
+        <DialogDescription className="sr-only">Search pages and tasks available to your Craftvaro account. Data access remains controlled by your permissions.</DialogDescription>
         <CommandInput placeholder="Find a page or task..." aria-label="Search navigation destinations" />
         <CommandList>
           <CommandEmpty>No matching pages. Try a trade, task or section.</CommandEmpty>
