@@ -11,6 +11,7 @@ import {
   ArrowLeft, Download,
 } from "lucide-react";
 import { EVIDENCE_PHASES, EVIDENCE_SUBFOLDERS } from "@/lib/evidence-constants";
+import { makeEvidenceStoragePath, validateEvidenceFile } from "@/lib/evidence-upload";
 
 type MediaItem = {
   id: string;
@@ -81,32 +82,59 @@ const SiteEvidenceProjectPage = () => {
     if (!files?.length || !jobId || !user) return;
 
     setUploading(true);
-    for (const file of Array.from(files)) {
-      const ext = file.name.split(".").pop() ?? "jpg";
-      const mediaType = file.type.startsWith("video") ? "video" : "photo";
-      const fileName = `${jobId}/uploads/${Date.now()}.${ext}`;
+    let saved = 0;
+    let failed = 0;
+    try {
+      for (const file of Array.from(files)) {
+        const checked = validateEvidenceFile(file);
+        if (!checked.valid) {
+          failed += 1;
+          toast.error(checked.reason);
+          continue;
+        }
 
-      const { error: uploadErr } = await supabase.storage
-        .from("job-evidence")
-        .upload(fileName, file, { contentType: file.type });
+        const fileName = makeEvidenceStoragePath(jobId, checked.extension);
+        const { error: uploadErr } = await supabase.storage
+          .from("job-evidence")
+          .upload(fileName, file, { contentType: checked.contentType });
 
-      if (uploadErr) {
-        toast.error(`Upload failed: ${uploadErr.message}`);
-        continue;
+        if (uploadErr) {
+          failed += 1;
+          toast.error(`Evidence upload failed: ${uploadErr.message}`);
+          continue;
+        }
+
+        const { error: dbErr } = await supabase.from("job_media").insert({
+          job_id: jobId,
+          uploaded_by: user.id,
+          storage_path: fileName,
+          media_type: checked.mediaType,
+          captured_at: new Date().toISOString(),
+        });
+        if (dbErr) {
+          failed += 1;
+          await supabase.storage.from("job-evidence").remove([fileName]);
+          toast.error("A file uploaded but its evidence record could not be saved.");
+          continue;
+        }
+        saved += 1;
       }
 
-      await supabase.from("job_media").insert({
-        job_id: jobId,
-        uploaded_by: user.id,
-        storage_path: fileName,
-        media_type: mediaType,
-        captured_at: new Date().toISOString(),
-      });
+      if (saved) {
+        toast.success(`${saved} evidence file${saved === 1 ? "" : "s"} saved.`);
+        const { data, error: refreshErr } = await supabase.from("job_media")
+          .select("id, storage_path, media_type, captured_at, created_at")
+          .eq("job_id", jobId).order("created_at", { ascending: false });
+        if (refreshErr) toast.warning("Evidence saved, but the folder view could not refresh.");
+        else setMedia((data as MediaItem[]) ?? []);
+      }
+      if (failed) toast.warning(`${failed} file${failed === 1 ? "" : "s"} could not be saved.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Upload could not be completed.");
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
-
-    toast.success(`${files.length} file(s) uploaded!`);
-    setUploading(false);
-    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   if (loading) {
@@ -122,6 +150,7 @@ const SiteEvidenceProjectPage = () => {
       <input
         ref={fileInputRef}
         type="file"
+        aria-label="Choose site evidence photos or videos"
         accept="image/*,video/*"
         multiple
         className="hidden"
