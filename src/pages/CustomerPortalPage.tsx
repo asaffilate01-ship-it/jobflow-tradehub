@@ -1,5 +1,5 @@
 import { useEvidenceUrls } from "@/hooks/use-evidence-urls";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { usePageMeta } from "@/hooks/use-page-meta";
+import { deriveProjectPulse } from "@/lib/project-pulse";
 
 const statusColor: Record<string, string> = {
   posted: "bg-info/15 text-info border-info/20",
@@ -34,6 +35,11 @@ const CustomerPortalPage = () => {
   const [jobs, setJobs] = useState<any[]>([]);
   const [selectedJob, setSelectedJob] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const [listRetry, setListRetry] = useState(0);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  const detailRequestRef = useRef(0);
 
   // Detail data
   const [milestones, setMilestones] = useState<any[]>([]);
@@ -45,35 +51,77 @@ const CustomerPortalPage = () => {
   const [quotes, setQuotes] = useState<any[]>([]);
 
   useEffect(() => {
-    if (!user) return;
+    let active = true;
+    if (!user) { setLoading(false); return; }
     const load = async () => {
-      const { data } = await supabase
-        .from("jobs")
-        .select("*")
-        .eq("customer_profile_id", user.id)
-        .order("created_at", { ascending: false });
-      setJobs(data ?? []);
-      setLoading(false);
+      setLoading(true);
+      setListError("");
+      try {
+        const { data, error } = await supabase.from("jobs")
+          .select("*")
+          .eq("customer_profile_id", user.id)
+          .order("created_at", { ascending: false });
+        if (!active) return;
+        if (error) throw error;
+        setJobs(data ?? []);
+      } catch {
+        if (!active) return;
+        setJobs([]);
+        setListError("Your projects could not be loaded. Please retry.");
+      } finally {
+        if (active) setLoading(false);
+      }
     };
-    load();
-  }, [user]);
+    void load();
+    return () => { active = false; };
+  }, [user?.id, listRetry]);
+
+  const closeJobDetail = () => {
+    detailRequestRef.current += 1;
+    setSelectedJob(null);
+    setDetailError("");
+  };
 
   const loadJobDetail = async (job: any) => {
+    const request = ++detailRequestRef.current;
     setSelectedJob(job);
-    const [ms, tk, dl, ev, sn, qt] = await Promise.all([
-      supabase.from("job_milestones").select("*").eq("job_id", job.id).order("sort_order"),
-      supabase.from("job_tasks").select("*").eq("job_id", job.id).order("sort_order"),
-      supabase.from("daily_logs").select("*").eq("job_id", job.id).order("log_date", { ascending: false }).limit(5),
-      supabase.from("job_media").select("*").eq("job_id", job.id).order("created_at", { ascending: false }).limit(8),
-      supabase.from("snag_items").select("*").eq("job_id", job.id).order("created_at", { ascending: false }),
-      supabase.from("quotes").select("*, quote_lines(*)").eq("job_id", job.id).order("created_at", { ascending: false }),
-    ]);
-    setMilestones(ms.data ?? []);
-    setTasks(tk.data ?? []);
-    setDailyLogs(dl.data ?? []);
-    setEvidence(ev.data ?? []);
-    setSnags(sn.data ?? []);
-    setQuotes(qt.data ?? []);
+    setDetailLoading(true);
+    setDetailError("");
+    setMilestones([]);
+    setTasks([]);
+    setDailyLogs([]);
+    setEvidence([]);
+    setSnags([]);
+    setQuotes([]);
+    try {
+      const [ms, tk, dl, ev, sn, qt] = await Promise.all([
+        supabase.from("job_milestones").select("*").eq("job_id", job.id).order("sort_order"),
+        supabase.from("job_tasks").select("*").eq("job_id", job.id).order("sort_order"),
+        supabase.from("daily_logs").select("*").eq("job_id", job.id).order("log_date", { ascending: false }).limit(5),
+        supabase.from("job_media").select("*").eq("job_id", job.id).order("created_at", { ascending: false }).limit(8),
+        supabase.from("snag_items").select("*").eq("job_id", job.id).order("created_at", { ascending: false }),
+        supabase.from("quotes").select("*, quote_lines(*)").eq("job_id", job.id).order("created_at", { ascending: false }),
+      ]);
+      if (request !== detailRequestRef.current) return;
+      // A failed query is not an empty collection. Keep project finance,
+      // evidence and task summaries hidden until all authorised reads succeed.
+      if ([ms, tk, dl, ev, sn, qt].some(result => result.error)) {
+        setDetailError("Project details are temporarily unavailable. Please retry instead of relying on incomplete progress figures.");
+        return;
+      }
+      setMilestones(ms.data ?? []);
+      setTasks(tk.data ?? []);
+      setDailyLogs(dl.data ?? []);
+      setEvidence(ev.data ?? []);
+      setSnags(sn.data ?? []);
+      setQuotes(qt.data ?? []);
+    } catch {
+      if (request === detailRequestRef.current) {
+        setDetailError("Project details could not be loaded. Please try again.");
+      }
+    } finally {
+      if (request === detailRequestRef.current) setDetailLoading(false);
+    }
   };
 
   if (loading) {
@@ -88,6 +136,35 @@ const CustomerPortalPage = () => {
   }
 
   // ---- Detail view ----
+  if (selectedJob && detailLoading) {
+    return (
+      <div className="space-y-5" aria-busy="true">
+        <Button type="button" variant="ghost" onClick={closeJobDetail}>← Back to my projects</Button>
+        <div className="rounded-2xl border border-border bg-card p-6">
+          <p className="font-semibold">Loading {selectedJob.title}</p>
+          <p className="mt-1 text-sm text-muted-foreground">Reading the current task, quote and evidence records…</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="skeleton-shimmer h-32 rounded-xl" />
+          <div className="skeleton-shimmer h-32 rounded-xl" />
+        </div>
+      </div>
+    );
+  }
+
+  if (selectedJob && detailError) {
+    return (
+      <div className="space-y-5">
+        <Button type="button" variant="ghost" onClick={closeJobDetail}>← Back to my projects</Button>
+        <div role="alert" className="rounded-2xl border border-destructive/30 bg-card p-6">
+          <h1 className="text-lg font-semibold">Project information unavailable</h1>
+          <p className="mt-2 text-sm text-muted-foreground">{detailError}</p>
+          <Button type="button" variant="outline" className="mt-4 min-h-11" onClick={() => void loadJobDetail(selectedJob)}>Retry loading project</Button>
+        </div>
+      </div>
+    );
+  }
+
   if (selectedJob) {
     const totalMilestones = milestones.length;
     const paidMilestones = milestones.filter(m => m.status === "paid").length;
@@ -97,10 +174,17 @@ const CustomerPortalPage = () => {
     const paidAmount = milestones.filter(m => m.status === "paid").reduce((s: number, m: any) => s + (m.amount ?? 0), 0);
     const acceptedQuote = quotes.find((q: any) => q.status === "accepted");
     const openSnags = snags.filter(s => s.status === "open").length;
+    const pulse = deriveProjectPulse({
+      status: selectedJob.status,
+      quotes,
+      tasks,
+      snags,
+      dailyLogs,
+    });
 
     return (
       <div className="space-y-6">
-        <button onClick={() => setSelectedJob(null)} className="text-sm text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
+        <button onClick={closeJobDetail} className="min-h-11 text-sm text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
           ← Back to my projects
         </button>
 
@@ -119,6 +203,25 @@ const CustomerPortalPage = () => {
             </div>
             {selectedJob.description && <p className="mt-3 text-sm text-muted-foreground">{selectedJob.description}</p>}
           </div>
+
+          {/* Human-reviewable status digest of the actual loaded records.
+              Never infer completed work, approved invoices or delivered funds. */}
+          <section aria-labelledby="project-pulse-heading" className="rounded-2xl border border-primary/20 bg-card p-5 shadow-sm sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">Project pulse</p>
+              <Badge variant="outline">{pulse.stageLabel}</Badge>
+            </div>
+            <h2 id="project-pulse-heading" className="mt-3 text-xl font-bold tracking-tight text-foreground">
+              {pulse.headline}
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">{pulse.detail}</p>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Based on the project records currently available to your account, not an AI assessment or payment confirmation.
+            </p>
+            <Button asChild variant="outline" size="sm" className="mt-4 min-h-11">
+              <Link to={`/jobs/${selectedJob.id}`}>Open full project record <ArrowRight className="ml-2 h-4 w-4" /></Link>
+            </Button>
+          </section>
 
           {/* KPI Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -281,7 +384,13 @@ const CustomerPortalPage = () => {
         <p className="text-sm text-muted-foreground mt-1">Track progress on your jobs in real-time</p>
       </div>
 
-      {jobs.length === 0 ? (
+      {listError ? (
+        <div role="alert" className="rounded-2xl border border-destructive/30 bg-card p-6">
+          <h2 className="font-semibold">Could not load your projects</h2>
+          <p className="mt-2 text-sm text-muted-foreground">{listError}</p>
+          <Button type="button" variant="outline" className="mt-4 min-h-11" onClick={() => setListRetry(value => value + 1)}>Retry</Button>
+        </div>
+      ) : jobs.length === 0 ? (
         <div className="glass-card p-12 text-center space-y-3">
           <Briefcase className="h-10 w-10 text-muted-foreground mx-auto" />
           <p className="text-muted-foreground">You haven't posted any jobs yet.</p>
