@@ -13,6 +13,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import NotificationBell from "@/components/NotificationBell";
 import Logo from "@/components/Logo";
+import QuickNavigate from "@/components/QuickNavigate";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useLanguage } from "@/contexts/LanguageContext";
 
@@ -106,6 +107,7 @@ const AppNav = () => {
         </div>
 
         <div className="ml-auto hidden xl:flex items-center gap-2">
+          <QuickNavigate />
           <LanguageSwitcher />
           <Button
             variant="ghost"
@@ -180,6 +182,7 @@ const AppNav = () => {
 
         {/* Mobile controls */}
         <div className="ml-auto flex items-center gap-1 xl:hidden">
+          <QuickNavigate />
           {user && <NotificationBell />}
           <button
             onClick={() => setDark(!dark)}
