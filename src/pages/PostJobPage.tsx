@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   Wrench, Zap, HardHat, Home, Grid3X3, Hammer, BrickWall,
   Paintbrush, Flame, TreePine, ArrowRight, ArrowLeft, CheckCircle, MapPin,
@@ -53,6 +53,8 @@ const PostJobPage = () => {
   const [params] = useSearchParams();
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [reviewConfirmed, setReviewConfirmed] = useState(false);
+  const reduceMotion = useReducedMotion();
 
   const [form, setForm] = useState({
     project_category: projectCategories.find(c => c.value === params.get("category"))?.value ?? "maintenance",
@@ -73,13 +75,17 @@ const PostJobPage = () => {
   const canNext = () => {
     if (step === 0) return !!form.trade;
     if (step === 1) return !!form.title;
-    if (step === 3) return !!form.address_line1 && !!form.city && !!form.postcode;
+    if (step === 3) return !!form.address_line1.trim() && !!form.city.trim() && !!form.postcode.trim();
+    if (step === 5) return reviewConfirmed;
     return validBudget(form.budget_min, form.budget_max);
   };
 
   const handleSubmit = async () => {
     if (!user || submitting) return;
-    if (!form.trade || !form.title.trim() || !form.address_line1.trim() || !form.city.trim() || !form.postcode.trim() || !validBudget(form.budget_min, form.budget_max)) return toast.error("Check the required details and budget range.");
+    if (!form.trade || !form.title.trim() || !form.address_line1.trim() || !form.city.trim() || !form.postcode.trim() || !validBudget(form.budget_min, form.budget_max) || !reviewConfirmed) {
+      toast.error("Review and confirm the job details before posting.");
+      return;
+    }
     setSubmitting(true);
     const { data: inserted, error } = await supabase.from("jobs").insert({
       project_category: form.project_category, funding_stage: form.funding_stage, planning_stage: form.planning_stage,
@@ -138,6 +144,8 @@ const PostJobPage = () => {
         {trades.map(({ slug, label, icon: Icon }) => (
           <button
             key={slug}
+            type="button"
+            aria-pressed={form.trade === slug}
             onClick={() => set("trade", slug)}
             className={`glass-card p-4 text-center space-y-2 transition-all ${
               form.trade === slug
@@ -236,6 +244,48 @@ const PostJobPage = () => {
         </div>
       </div>
     </div>,
+
+    // Review screen — user explicitly confirms what will be saved. The current
+    // production RLS policy is not yet the planned address-private lead model.
+    <div className="mx-auto max-w-xl space-y-5">
+      <div className="space-y-2">
+        <h2 className="text-2xl font-bold">Review your job request</h2>
+        <p className="text-sm text-muted-foreground">Check the details before sending this request to eligible tradespeople.</p>
+      </div>
+      <section className="glass-card space-y-4 p-5 sm:p-6" aria-label="Job request summary">
+        <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-4 gap-y-3 text-sm">
+          <dt className="text-muted-foreground">Trade</dt>
+          <dd className="font-medium capitalize">{form.trade.replace(/_/g, " ")}</dd>
+          <dt className="text-muted-foreground">Work</dt>
+          <dd className="break-words font-medium">{form.title}</dd>
+          <dt className="text-muted-foreground">Project category</dt>
+          <dd>{projectCategories.find(c => c.value === form.project_category)?.label ?? form.project_category}</dd>
+          <dt className="text-muted-foreground">Site location</dt>
+          <dd className="break-words">{form.address_line1}, {form.city} {form.postcode}</dd>
+          <dt className="text-muted-foreground">Budget</dt>
+          <dd>{form.budget_min || form.budget_max ? `£${form.budget_min || "?"} – £${form.budget_max || "?"}` : "Not specified"}</dd>
+          <dt className="text-muted-foreground">Start date</dt>
+          <dd>{form.target_start_date || "Flexible"}</dd>
+        </dl>
+      </section>
+      <div className="rounded-xl border border-border bg-secondary/40 p-4 text-sm leading-6">
+        <strong>Privacy and access</strong>
+        <p className="mt-1 text-muted-foreground">
+          This request includes your exact address. Craftvaro currently makes project records
+          available to eligible tradespeople; further address-access restrictions are being prepared.
+          Avoid including phone numbers, door codes or other private details in the job title or description.
+        </p>
+      </div>
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-4 text-sm leading-6">
+        <input
+          type="checkbox"
+          checked={reviewConfirmed}
+          onChange={e => setReviewConfirmed(e.target.checked)}
+          className="mt-1 h-5 w-5 shrink-0 accent-primary"
+        />
+        <span>I have checked this request and understand that eligible tradespeople may view project details.</span>
+      </label>
+    </div>,
   ];
 
   const totalSteps = steps.length;
@@ -264,11 +314,11 @@ const PostJobPage = () => {
         <AnimatePresence mode="wait">
           <motion.div
             key={step}
-            variants={stepVariants}
-            initial="enter"
-            animate="center"
-            exit="exit"
-            transition={{ duration: 0.3 }}
+            variants={reduceMotion ? undefined : stepVariants}
+            initial={reduceMotion ? false : "enter"}
+            animate={reduceMotion ? undefined : "center"}
+            exit={reduceMotion ? undefined : "exit"}
+            transition={{ duration: reduceMotion ? 0 : 0.3 }}
           >
             {steps[step]}
           </motion.div>
