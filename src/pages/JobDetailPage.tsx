@@ -212,7 +212,7 @@ const JobDetailPage = () => {
     const file = e.target.files[0];
     const checked = validateEvidenceFile(file);
     e.target.value = "";
-    if (!checked.valid) {
+    if ("reason" in checked) {
       toast.error(checked.reason);
       return;
     }
