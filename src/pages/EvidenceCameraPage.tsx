@@ -9,6 +9,7 @@ import {
   MapPin, Clock, FolderOpen, Loader2, Type, X,
 } from "lucide-react";
 import { EVIDENCE_PHASES, EVIDENCE_SUBFOLDERS, EVIDENCE_LOCATIONS, EVIDENCE_SURVEY_TYPES } from "@/lib/evidence-constants";
+import { makeEvidenceStoragePath } from "@/lib/evidence-upload";
 
 const EvidenceCameraPage = () => {
   const navigate = useNavigate();
@@ -144,7 +145,9 @@ const EvidenceCameraPage = () => {
     canvas.toBlob(async (blob) => {
       if (!blob) { setUploading(false); return; }
 
-      const fileName = `${jobId}/${phase}/${subfolder}/${Date.now()}.jpg`;
+      // Use a collision-resistant, job-prefixed key; never put personal
+      // details or an original filename into the storage path.
+      const fileName = makeEvidenceStoragePath(jobId, "jpg", phase + "/" + subfolder);
       const { error: uploadErr } = await supabase.storage
         .from("job-evidence")
         .upload(fileName, blob, { contentType: "image/jpeg" });
@@ -163,8 +166,10 @@ const EvidenceCameraPage = () => {
         captured_at: now.toISOString(),
       });
 
-      if (dbErr) toast.error(dbErr.message);
-      else {
+      if (dbErr) {
+        await supabase.storage.from("job-evidence").remove([fileName]);
+        toast.error("Photo uploaded but its evidence record was not saved.");
+      } else {
         setCaptureCount((c) => c + 1);
         toast.success(`Photo ${captureCount + 1} saved!`);
       }
