@@ -10,6 +10,8 @@ describe("job evidence upload safety", () => {
     expect(path).toBe(`${jobId}/uploads/${uuid}.jpg`);
     expect(path).not.toContain("customer");
     expect(path.split("/")[0]).toBe(jobId);
+    expect(makeEvidenceStoragePath(jobId, "jpg", "before-work/surveys", uuid))
+      .toBe(`${jobId}/before-work/surveys/${uuid}.jpg`);
   });
 
   it("rejects forged path segments or unsupported filename extensions", () => {
