@@ -90,22 +90,50 @@ const JobsPage = () => {
       // This is deliberately a *summary* projection. The former SELECT *
       // brought full customer addresses and raw titles into every browser.
       // Server RLS is still authoritative and needs PR #19's staged migration.
-      const { data, error: dbError } = await supabase.from("jobs")
+      const privateRequest = supabase.from("jobs")
         .select("id,requested_trade,city,status,created_at,project_category,budget_min,budget_max")
         .order("created_at", { ascending: false })
         .limit(MAX_RECENT);
+      // The RPC returns only authorised, generic open leads to verified paid
+      // traders. A customer/admin continues to read their RLS-authorised rows.
+      const previewsRequest = user && isTrade
+        ? supabase.rpc("list_project_job_previews", { p_job_id: null })
+        : Promise.resolve({
+            data: [] as Database["public"]["Functions"]["list_project_job_previews"]["Returns"],
+            error: null,
+          });
+      const [privateResult, previewsResult] = await Promise.all([privateRequest, previewsRequest]);
       if (!current) return;
-      if (dbError) {
+      if (privateResult.error || previewsResult.error) {
         setJobs([]);
         setError("Job listings could not be loaded. Please try again.");
       } else {
-        setJobs(data ?? []);
+        const combined = new Map<string, JobCard>();
+        for (const lead of previewsResult.data ?? []) {
+          combined.set(lead.id, {
+            id: lead.id,
+            requested_trade: lead.requested_trade,
+            city: lead.city,
+            status: lead.status,
+            created_at: lead.created_at,
+            project_category: lead.project_category,
+            budget_min: lead.budget_min,
+            budget_max: lead.budget_max,
+          });
+        }
+        // Authenticated owner/accepted-party rows take precedence where
+        // database RLS expressly allows them, with no private columns fetched
+        // into the general work queue.
+        for (const job of privateResult.data ?? []) combined.set(job.id, job);
+        setJobs([...combined.values()]
+          .sort((left, right) => right.created_at.localeCompare(left.created_at))
+          .slice(0, MAX_RECENT));
       }
       setLoading(false);
     };
     void load();
     return () => { current = false; };
-  }, [user?.id, roleSignature, reloadKey]);
+  }, [user?.id, roleSignature, isTrade, reloadKey]);
 
   const filtered = useMemo(
     () => filterProjectListings(jobs, { search, category, phase }),
