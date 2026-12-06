@@ -19,6 +19,7 @@ import {
 import type { Database } from "@/integrations/supabase/types";
 import { usePageMeta } from "@/hooks/use-page-meta";
 import { privateJobLeadAlert } from "@/lib/private-job-alert";
+import { findJobBriefPrivateDetails, privacySignalLabels } from "@/lib/job-brief-privacy";
 
 type TradeType = Database["public"]["Enums"]["trade_type"];
 
@@ -71,17 +72,41 @@ const PostJobPage = () => {
   });
 
   const set = (field: string, value: string | boolean) => setForm((f) => ({ ...f, [field]: value }));
+  // This only inspects customer-authored project text. The dedicated address
+  // fields are retained for fulfilment and remain subject to database RLS.
+  const briefPrivacySignals = findJobBriefPrivateDetails(
+    form.title, form.description, form.scope_notes,
+  );
+  const briefHasPrivateDetails = briefPrivacySignals.length > 0;
+
+  const privacyReminder = briefHasPrivateDetails ? (
+    <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm leading-6">
+      <strong>Move private details into the dedicated address step</strong>
+      <p className="mt-1 text-muted-foreground">
+        This project text appears to include {briefPrivacySignals.map(signal => privacySignalLabels[signal]).join(", ")}.
+        Remove contact details and exact locations from your title, description or scope before continuing.
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        This local check is a helpful prompt, not a guarantee that all personal information is detected.
+      </p>
+    </div>
+  ) : null;
 
   const canNext = () => {
     if (step === 0) return !!form.trade;
-    if (step === 1) return !!form.title;
+    if (step === 1) return !!form.title.trim() && !briefHasPrivateDetails;
+    if (step === 2) return !briefHasPrivateDetails;
     if (step === 3) return !!form.address_line1.trim() && !!form.city.trim() && !!form.postcode.trim();
-    if (step === 5) return reviewConfirmed;
+    if (step === 5) return reviewConfirmed && !briefHasPrivateDetails;
     return validBudget(form.budget_min, form.budget_max);
   };
 
   const handleSubmit = async () => {
     if (!user || submitting) return;
+    if (briefHasPrivateDetails) {
+      toast.error("Remove contact information and exact locations from project text before posting.");
+      return;
+    }
     if (!form.trade || !form.title.trim() || !form.address_line1.trim() || !form.city.trim() || !form.postcode.trim() || !validBudget(form.budget_min, form.budget_max) || !reviewConfirmed) {
       toast.error("Review and confirm the job details before posting.");
       return;
@@ -175,6 +200,7 @@ const PostJobPage = () => {
           <label className="text-sm font-medium text-foreground mb-1.5 block">Description</label>
           <Textarea placeholder="Describe the work needed, room sizes, materials preferred…" value={form.description} onChange={(e) => set("description", e.target.value)} rows={5} />
         </div>
+        {privacyReminder}
       </div>
     </div>,
 
@@ -188,6 +214,7 @@ const PostJobPage = () => {
       <label className="block space-y-2">Planning reference<Input value={form.planning_reference} onChange={e => set("planning_reference", e.target.value)} /></label>
       <label className="block space-y-2">Required credentials<Textarea value={form.required_credentials} onChange={e => set("required_credentials", e.target.value)} placeholder="Relevant trade qualifications, retrofit certification or named council framework" /></label>
       <label className="block space-y-2">Work packages and scope<Textarea value={form.scope_notes} onChange={e => set("scope_notes", e.target.value)} placeholder="Rooms, dimensions, access, programme and separate trades required" /></label>
+      {privacyReminder}
       <label className="flex gap-3 items-center"><input type="checkbox" checked={form.site_visit_required} onChange={e => set("site_visit_required", e.target.checked)} />Site visit needed before a final quotation</label>
       {form.project_category === "adaptations" && <p className="text-sm text-muted-foreground">For grant-funded adaptations, agree the assessment, scope and approval with the council before starting work.</p>}
     </div>,
@@ -276,6 +303,7 @@ const PostJobPage = () => {
           Avoid including phone numbers, door codes or other private details in the job title or description.
         </p>
       </div>
+      {privacyReminder}
       <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-4 text-sm leading-6">
         <input
           type="checkbox"
