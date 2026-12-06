@@ -147,7 +147,14 @@ const EvidenceCameraPage = () => {
 
       // Use a collision-resistant, job-prefixed key; never put personal
       // details or an original filename into the storage path.
-      const fileName = makeEvidenceStoragePath(jobId, "jpg", phase + "/" + subfolder);
+      let fileName: string;
+      try {
+        fileName = makeEvidenceStoragePath(jobId, "jpg", phase + "/" + subfolder);
+      } catch {
+        toast.error("Invalid job or evidence folder. Reopen the project before taking another photo.");
+        setUploading(false);
+        return;
+      }
       const { error: uploadErr } = await supabase.storage
         .from("job-evidence")
         .upload(fileName, blob, { contentType: "image/jpeg" });
