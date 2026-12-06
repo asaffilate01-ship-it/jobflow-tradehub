@@ -45,7 +45,15 @@ export function makeEvidenceStoragePath(
   phase = "uploads",
   uniqueId: string = crypto.randomUUID(),
 ): string {
-  if (!UUID.test(jobId) || !UUID.test(uniqueId) || !FOLDER.test(phase) || !/^[a-z0-9]{2,5}$/.test(extension)) {
+  const phaseSegments = phase.split("/");
+  if (
+    !UUID.test(jobId) ||
+    !UUID.test(uniqueId) ||
+    phaseSegments.length < 1 ||
+    phaseSegments.length > 2 ||
+    phaseSegments.some((segment) => !FOLDER.test(segment)) ||
+    !/^[a-z0-9]{2,5}$/.test(extension)
+  ) {
     throw new Error("Invalid evidence upload path");
   }
   return `${jobId}/${phase}/${uniqueId}.${extension}`;
