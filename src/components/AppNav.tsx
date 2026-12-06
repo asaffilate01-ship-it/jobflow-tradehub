@@ -106,8 +106,11 @@ const AppNav = () => {
           })}
         </div>
 
-        <div className="ml-auto hidden xl:flex items-center gap-2">
-          <QuickNavigate />
+        {/* A single mounted palette avoids duplicate global shortcut listeners. */}
+        <div className="ml-auto shrink-0">
+          <QuickNavigate compact />
+        </div>
+        <div className="hidden xl:flex items-center gap-2">
           <LanguageSwitcher />
           <Button
             variant="ghost"
@@ -181,8 +184,7 @@ const AppNav = () => {
         </div>
 
         {/* Mobile controls */}
-        <div className="ml-auto flex items-center gap-1 xl:hidden">
-          <QuickNavigate />
+        <div className="flex items-center gap-1 xl:hidden">
           {user && <NotificationBell />}
           <button
             onClick={() => setDark(!dark)}
