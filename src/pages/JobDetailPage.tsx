@@ -217,7 +217,13 @@ const JobDetailPage = () => {
       return;
     }
     // Storage RLS is keyed by the job UUID in the *first* folder.
-    const path = makeEvidenceStoragePath(id, checked.extension);
+    let path: string;
+    try {
+      path = makeEvidenceStoragePath(id, checked.extension);
+    } catch {
+      toast.error("Invalid job identifier. Return to the job and retry the upload.");
+      return;
+    }
     const { error: uploadErr } = await supabase.storage.from("job-evidence")
       .upload(path, file, { contentType: checked.contentType });
     if (uploadErr) {
