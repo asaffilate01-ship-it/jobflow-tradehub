@@ -1,320 +1,358 @@
-import { projectCategories, categoryLabel } from "@/features/projects/catalog";
-import { useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { BriefcaseBusiness, ChevronDown, ChevronRight, LockKeyhole, MapPin, Plus, RefreshCw, Search, SlidersHorizontal } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Briefcase, Plus, MapPin, Lock, Eye } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { projectCategories } from "@/features/projects/catalog";
 import { supabase } from "@/integrations/supabase/client";
-import { toast } from "sonner";
 import type { Database } from "@/integrations/supabase/types";
+import { filterProjectListings, projectListingTitle } from "@/lib/job-board";
+import type { JobBoardPhase } from "@/lib/job-board";
 import { usePageMeta } from "@/hooks/use-page-meta";
 
-type Job = Pick<Database["public"]["Tables"]["jobs"]["Row"],
-  "id" | "title" | "requested_trade" | "city" | "postcode" | "status" |
-  "created_at" | "project_category" | "budget_min" | "budget_max"
-> & { preview_only?: boolean };
+type JobCard = Pick<
+  Database["public"]["Tables"]["jobs"]["Row"],
+  | "id" | "requested_trade" | "city" | "status" | "created_at"
+  | "project_category" | "budget_min" | "budget_max"
+>;
 
-
-const statusColor: Record<string, string> = {
-  posted: "bg-info/15 text-info border-info/20",
-  quoted: "bg-warning/15 text-warning border-warning/20",
-  active: "bg-success/15 text-success border-success/20",
-  awarded: "bg-primary/15 text-primary border-primary/20",
-  completed: "bg-muted text-muted-foreground border-border",
-  cancelled: "bg-destructive/15 text-destructive border-destructive/20",
-  paused: "bg-muted text-muted-foreground border-border",
+const statusStyle: Record<string, string> = {
+  posted: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  quoted: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  awarded: "border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
+  active: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  paused: "border-border bg-muted text-muted-foreground",
+  completed: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  cancelled: "border-border bg-muted text-muted-foreground",
 };
 
-const trades: Database["public"]["Enums"]["trade_type"][] = [
-  "builder", "plumber", "electrician", "tiler", "carpenter", "roofer", "plasterer", "painter", "gas_engineer",
+const phaseChoices: { value: JobBoardPhase; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "open", label: "Accepting quotes" },
+  { value: "active", label: "In progress" },
+  { value: "closed", label: "Finished" },
 ];
 
+const PAGE_SIZE = 12;
+const MAX_RECENT = 100;
+
 const JobsPage = () => {
-  usePageMeta("Live job board", "Browse live construction and trade jobs posted by customers on Craftvaro.");
+  usePageMeta("Craftvaro job board", "Browse project opportunities by trade, status and area on Craftvaro.");
   const { user, roles } = useAuth();
-  const [category, setCategory] = useState("");
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [showForm, setShowForm] = useState(false);
-
-  // Form state
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [trade, setTrade] = useState<Database["public"]["Enums"]["trade_type"]>("builder");
-  const [postcode, setPostcode] = useState("");
-  const [city, setCity] = useState("");
-  const [address, setAddress] = useState("");
-  const [budgetMin, setBudgetMin] = useState("");
-  const [budgetMax, setBudgetMax] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
   const isCustomer = roles.includes("customer");
   const isTrade = roles.includes("trade");
   const isAdmin = roles.includes("admin");
-  const [isSubscribed, setIsSubscribed] = useState(false);
+  const roleSignature = roles.slice().sort().join("|");
 
-  // Marketplace access is driven by the server-owned Stripe subscription row.
-  useEffect(() => {
-    if (!user || !isTrade) return;
-    const checkSub = async () => {
-      const { data: subscriber } = await supabase
-        .from("subscribers")
-        .select("tier,subscribed,subscription_end")
-        .eq("user_id", user.id)
-        .maybeSingle();
-      const active = Boolean(
-        subscriber?.subscribed &&
-        subscriber.tier !== "free" &&
-        (!subscriber.subscription_end || new Date(subscriber.subscription_end) > new Date()),
-      );
-      setIsSubscribed(active || isAdmin);
-    };
-    checkSub();
-  }, [user, isTrade, isAdmin]);
-
-  const fetchJobs = async () => {
-    setLoading(true);
-    setLoadError("");
-    try {
-      // Private rows are available only to the owner, awarded contractor and
-      // admin through RLS. Never run SELECT * over jobs for marketplace leads.
-      const privateRequest = supabase
-        .from("jobs")
-        .select("id,title,requested_trade,city,postcode,status,created_at,project_category,budget_min,budget_max")
-        .order("created_at", { ascending: false })
-        .limit(100);
-      const previewRequest = user && isTrade
-        ? supabase.rpc("list_project_job_previews", { p_job_id: null })
-        : Promise.resolve({ data: [], error: null });
-      const [privateResult, previewResult] = await Promise.all([privateRequest, previewRequest]);
-      if (privateResult.error) throw privateResult.error;
-      if (previewResult.error) throw previewResult.error;
-      const combined = new Map<string, Job>();
-      for (const lead of previewResult.data ?? []) {
-        combined.set(lead.id, {
-          id: lead.id,
-          title: lead.title,
-          requested_trade: lead.requested_trade,
-          city: lead.city,
-          postcode: lead.postcode_district ?? "",
-          status: lead.status,
-          created_at: lead.created_at,
-          project_category: lead.project_category,
-          budget_min: lead.budget_min,
-          budget_max: lead.budget_max,
-          preview_only: true,
-        });
-      }
-      // RLS-authorised full jobs replace the generic lead preview.
-      for (const job of privateResult.data ?? []) combined.set(job.id, job);
-      setJobs([...combined.values()].sort((a,b) => b.created_at.localeCompare(a.created_at)));
-    } catch (error) {
-      setJobs([]);
-      setLoadError(error instanceof Error ? error.message : "Could not load jobs. Please retry.");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [jobs, setJobs] = useState<JobCard[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [subscriptionActive, setSubscriptionActive] = useState<boolean | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [category, setCategory] = useState("");
+  const [phase, setPhase] = useState<JobBoardPhase>("all");
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   useEffect(() => {
-    void fetchJobs();
-  }, [user?.id, isTrade]);
-
-  const handlePostJob = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user) {
-      toast.error("Please sign in to post a job");
+    let current = true;
+    if (!user || !isTrade || isAdmin) {
+      setSubscriptionActive(isAdmin);
       return;
     }
-    setSubmitting(true);
-    const { error } = await supabase.from("jobs").insert({
-      title,
-      description,
-      requested_trade: trade,
-      postcode,
-      city,
-      address_line1: address,
-      budget_min: budgetMin ? Number(budgetMin) : null,
-      budget_max: budgetMax ? Number(budgetMax) : null,
-      customer_profile_id: user.id,
-    });
-    setSubmitting(false);
-    if (error) {
-      toast.error(error.message);
-    } else {
-      toast.success("Job posted!");
-      setShowForm(false);
-      setTitle(""); setDescription(""); setPostcode(""); setCity(""); setAddress("");
-      setBudgetMin(""); setBudgetMax("");
-      fetchJobs();
-    }
+    setSubscriptionActive(null);
+    void supabase.from("subscribers")
+      .select("tier,subscribed,subscription_end")
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(({ data, error: subscriptionError }) => {
+        if (!current) return;
+        if (subscriptionError) {
+          setSubscriptionActive(false);
+          return;
+        }
+        setSubscriptionActive(Boolean(
+          data?.subscribed &&
+          data.tier !== "free" &&
+          (!data.subscription_end || new Date(data.subscription_end).getTime() > Date.now()),
+        ));
+      });
+    return () => { current = false; };
+  }, [user?.id, isTrade, isAdmin]);
+
+  useEffect(() => {
+    let current = true;
+    const load = async () => {
+      setLoading(true);
+      setError("");
+      // This is deliberately a *summary* projection. The former SELECT *
+      // brought full customer addresses and raw titles into every browser.
+      // Server RLS is still authoritative and needs PR #19's staged migration.
+      const privateRequest = supabase.from("jobs")
+        .select("id,requested_trade,city,status,created_at,project_category,budget_min,budget_max")
+        .order("created_at", { ascending: false })
+        .limit(MAX_RECENT);
+      // The RPC returns only authorised, generic open leads to verified paid
+      // traders. A customer/admin continues to read their RLS-authorised rows.
+      const previewsRequest = user && isTrade
+        ? supabase.rpc("list_project_job_previews", { p_job_id: null })
+        : Promise.resolve({
+            data: [] as Database["public"]["Functions"]["list_project_job_previews"]["Returns"],
+            error: null,
+          });
+      const [privateResult, previewsResult] = await Promise.all([privateRequest, previewsRequest]);
+      if (!current) return;
+      if (privateResult.error || previewsResult.error) {
+        setJobs([]);
+        setError("Job listings could not be loaded. Please try again.");
+      } else {
+        const combined = new Map<string, JobCard>();
+        for (const lead of previewsResult.data ?? []) {
+          combined.set(lead.id, {
+            id: lead.id,
+            requested_trade: lead.requested_trade,
+            city: lead.city,
+            status: lead.status,
+            created_at: lead.created_at,
+            project_category: lead.project_category,
+            budget_min: lead.budget_min,
+            budget_max: lead.budget_max,
+          });
+        }
+        // Authenticated owner/accepted-party rows take precedence where
+        // database RLS expressly allows them, with no private columns fetched
+        // into the general work queue.
+        for (const job of privateResult.data ?? []) combined.set(job.id, job);
+        setJobs([...combined.values()]
+          .sort((left, right) => right.created_at.localeCompare(left.created_at))
+          .slice(0, MAX_RECENT));
+      }
+      setLoading(false);
+    };
+    void load();
+    return () => { current = false; };
+  }, [user?.id, roleSignature, isTrade, reloadKey]);
+
+  const filtered = useMemo(
+    () => filterProjectListings(jobs, { search, category, phase }),
+    [jobs, search, category, phase],
+  );
+  const visibleJobs = filtered.slice(0, visibleCount);
+
+  const onFilterChange = () => setVisibleCount(PAGE_SIZE);
+  const clearFilters = () => {
+    setSearch("");
+    setCategory("");
+    setPhase("all");
+    onFilterChange();
   };
 
   return (
-    <div className="space-y-8 page-enter">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Jobs Marketplace</h1>
-          <p className="text-sm text-muted-foreground mt-1">Post jobs and receive quotes from verified trades</p>
-        </div>
-        {isCustomer && (
-          <Button onClick={() => setShowForm(!showForm)} className="gap-2 font-semibold">
-            <Plus className="h-4 w-4" />
-            Post a job
-          </Button>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3"><select aria-label="Project category" className="border rounded-md p-3 bg-background" value={category} onChange={e=>setCategory(e.target.value)}><option value="">All project categories</option>{projectCategories.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}</select><Link className="text-sm underline" to="/post-job">Post a detailed project brief</Link></div>
-      {showForm && (
-        <form onSubmit={handlePostJob} className="glass-card p-6 space-y-4 animate-slide-up">
-          <h2 className="text-lg font-semibold">New job listing</h2>
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Job title</label>
-              <Input placeholder="e.g. Bathroom renovation in LU3" value={title} onChange={(e) => setTitle(e.target.value)} required />
+    <div className="mx-auto max-w-7xl space-y-6 pb-8">
+      <section className="relative overflow-hidden rounded-3xl border border-border/80 bg-card px-5 py-7 shadow-sm sm:px-8 sm:py-10 lg:px-10">
+        <div className="pointer-events-none absolute -right-12 -top-20 h-56 w-56 rounded-full border-[36px] border-primary/5" aria-hidden="true" />
+        <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+          <div className="max-w-2xl space-y-3">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+              <BriefcaseBusiness className="h-4 w-4" aria-hidden="true" />
+              Craftvaro project board
             </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Trade required</label>
-              <select
-                value={trade}
-                onChange={(e) => setTrade(e.target.value as any)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+              Work opportunities, clearly organised.
+            </h1>
+            <p className="text-sm leading-6 text-muted-foreground sm:text-base">
+              Browse project summaries by trade, area and stage. Customer-provided details
+              and contractor access remain governed by account permissions.
+            </p>
+          </div>
+          {isCustomer && (
+            <Button asChild className="min-h-12 w-full shrink-0 gap-2 font-semibold sm:w-auto">
+              <Link to="/post-job"><Plus className="h-4 w-4" aria-hidden="true" /> Post a project</Link>
+            </Button>
+          )}
+        </div>
+      </section>
+
+      <section aria-label="Filter projects" className="space-y-4 rounded-2xl border border-border/80 bg-card p-4 sm:p-5">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <SlidersHorizontal className="h-4 w-4 text-primary" aria-hidden="true" />
+          Find a project
+        </div>
+        <div className="grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] md:items-end">
+          <div className="space-y-1.5">
+            <label htmlFor="job-search" className="text-xs font-medium text-muted-foreground">
+              Trade, category or town
+            </label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <Input
+                id="job-search"
+                type="search"
+                placeholder="e.g. plumbing, Luton or retrofit"
+                className="min-h-11 pl-9"
+                value={search}
+                maxLength={80}
+                onChange={(event) => { setSearch(event.target.value); onFilterChange(); }}
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="job-category" className="text-xs font-medium text-muted-foreground">
+              Project category
+            </label>
+            <select
+              id="job-category"
+              className="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              value={category}
+              onChange={(event) => { setCategory(event.target.value); onFilterChange(); }}
+            >
+              <option value="">All categories</option>
+              {projectCategories.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </div>
+          <Button type="button" variant="outline" className="min-h-11 gap-2" onClick={clearFilters}>
+            Clear filters
+          </Button>
+        </div>
+        <div role="group" aria-label="Project stage" className="-mx-1 flex gap-2 overflow-x-auto px-1 py-1">
+          {phaseChoices.map((item) => {
+            const active = item.value === phase;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => { setPhase(item.value); onFilterChange(); }}
+                className={
+                  "min-h-11 shrink-0 rounded-full border px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring " +
+                  (active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground")
+                }
               >
-                {trades.map((t) => (
-                  <option key={t} value={t}>{t.replace("_", " ")}</option>
-                ))}
-              </select>
-            </div>
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {isTrade && subscriptionActive === false && (
+        <section className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4">
+          <LockKeyhole className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Not seeing the work you expect?</p>
+            <p className="text-xs leading-5 text-muted-foreground">
+              Some opportunities require an active trade subscription and completed verification.
+              Paid access does not by itself confirm a job award.
+            </p>
           </div>
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-muted-foreground">Description</label>
-            <textarea
-              rows={4}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe the work needed..."
-              className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-none"
-            />
-          </div>
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Address</label>
-              <Input placeholder="123 High Street" value={address} onChange={(e) => setAddress(e.target.value)} required />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">City</label>
-              <Input placeholder="Luton" value={city} onChange={(e) => setCity(e.target.value)} required />
-            </div>
-          </div>
-          <div className="grid sm:grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Postcode</label>
-              <Input placeholder="LU3 1AA" value={postcode} onChange={(e) => setPostcode(e.target.value)} required />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Budget min (£)</label>
-              <Input type="number" placeholder="2000" value={budgetMin} onChange={(e) => setBudgetMin(e.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Budget max (£)</label>
-              <Input type="number" placeholder="5000" value={budgetMax} onChange={(e) => setBudgetMax(e.target.value)} />
-            </div>
-          </div>
-          <Button type="submit" className="font-semibold" disabled={submitting}>
-            {submitting ? "Posting…" : "Create job listing"}
+          <Button asChild variant="outline" size="sm" className="min-h-11 shrink-0">
+            <Link to="/subscription">View plans</Link>
           </Button>
-        </form>
+        </section>
       )}
 
-      {/* Info banner for unsubscribed trades */}
-      {isTrade && !isSubscribed && (
-        <div className="glass-card p-4 flex items-center gap-3 border-primary/30">
-          <Lock className="h-5 w-5 text-primary shrink-0" />
-          <div className="flex-1">
-            <p className="text-sm font-medium text-foreground">Upgrade to view eligible project leads</p>
-            <p className="text-xs text-muted-foreground">Verified subscribing traders can browse limited project leads and submit quotes. The exact site address stays private until your quote is accepted.</p>
-          </div>
-          <Button asChild size="sm" className="shrink-0"><Link to="/subscription">Subscribe</Link></Button>
-        </div>
-      )}
-
-      {/* Jobs grid. Never fall back to unrestricted jobs if the preview RPC is absent. */}
-      {loadError && !loading && (
-        <div className="glass-card space-y-3 border-destructive/30 p-5" role="alert">
-          <p className="font-semibold">Could not load the jobs board</p>
-          <p className="break-words text-sm text-muted-foreground">{loadError}</p>
-          <Button variant="outline" onClick={() => void fetchJobs()}>Retry</Button>
-        </div>
-      )}
-      {loading ? (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="glass-card p-5 space-y-3">
-              <div className="skeleton-shimmer h-9 w-9 rounded-lg" />
-              <div className="skeleton-shimmer h-5 w-3/4" />
-              <div className="skeleton-shimmer h-4 w-1/2" />
-            </div>
-          ))}
-        </div>
-      ) : loadError ? null : jobs.filter(j=>!category||j.project_category===category).length === 0 ? (
-        <div className="empty-state glass-card">
-          <Briefcase className="empty-state-icon" />
-          <p className="empty-state-title">No accessible jobs yet</p>
-          <p className="empty-state-desc">
-            {isTrade ? "Only eligible, verified members can see current project leads. Your own awarded jobs remain available." : "Post a job to receive quotes from verified tradespeople."}
+      <section aria-label="Project listings" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground" role="status" aria-live="polite">
+            {loading ? "Loading projects…" : error ? "Project list unavailable" : String(filtered.length) + " projects in the latest " + String(MAX_RECENT) + " accessible records"}
           </p>
+          <Button type="button" variant="ghost" size="sm" className="min-h-11 gap-2" onClick={() => setReloadKey((value) => value + 1)} disabled={loading}>
+            <RefreshCw className="h-4 w-4" aria-hidden="true" /> Refresh
+          </Button>
         </div>
-      ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {jobs.filter(j=>!category||j.project_category===category).map((job) => (
-            <Link key={job.id} to={`/jobs/${job.id}`} className="glass-card p-5 space-y-3 hover:border-primary/30 transition-colors block">
-              <div className="flex items-start justify-between">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-secondary">
-                  <Briefcase className="h-4 w-4 text-muted-foreground" />
-                </div>
-                <Badge variant="outline" className={statusColor[job.status] ?? ""}>
-                  {job.status}
-                </Badge>
+
+        {error && !loading ? (
+          <div className="rounded-2xl border border-destructive/40 bg-card p-6" role="alert">
+            <h2 className="font-semibold">Projects could not be loaded</h2>
+            <p className="mt-2 text-sm text-muted-foreground">{error}</p>
+            <Button type="button" variant="outline" className="mt-4 min-h-11" onClick={() => setReloadKey((value) => value + 1)}>
+              Retry
+            </Button>
+          </div>
+        ) : loading ? (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">
+            {Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className="space-y-4 rounded-2xl border border-border/80 bg-card p-5">
+                <div className="skeleton-shimmer h-10 w-10 rounded-xl" />
+                <div className="skeleton-shimmer h-5 w-3/4 rounded-md" />
+                <div className="skeleton-shimmer h-4 w-2/5 rounded-md" />
               </div>
-              <h3 className="font-semibold text-foreground">{job.title}</h3><p className="text-xs text-muted-foreground">{categoryLabel(job.project_category)}</p>
-              <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                <span className="capitalize">{job.requested_trade.replace("_", " ")}</span>
-                <span className="flex items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5" />
-                  {job.postcode ? (job.preview_only ? job.postcode : job.postcode.split(" ")[0]) : "Area undisclosed"}
-                </span>
-                {(isCustomer || isSubscribed) && (
-                  <span className="text-muted-foreground/70">{job.city}</span>
-                )}
-              </div>
-              {(isCustomer || isSubscribed) ? (
-                <>
-                  {(job.budget_min || job.budget_max) && (
-                    <div className="text-sm font-medium text-primary">
-                      £{job.budget_min?.toLocaleString() ?? "?"} – £{job.budget_max?.toLocaleString() ?? "?"}
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center">
+            <BriefcaseBusiness className="mx-auto h-9 w-9 text-muted-foreground" aria-hidden="true" />
+            <h2 className="mt-3 text-lg font-semibold">No matching projects</h2>
+            <p className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
+              Try another trade, category or status. Access to opportunities also depends on your account role and subscription.
+            </p>
+            <Button variant="outline" className="mt-5 min-h-11" onClick={clearFilters}>Reset search</Button>
+          </div>
+        ) : (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {visibleJobs.map((job) => (
+                <Link
+                  key={job.id}
+                  to={"/jobs/" + job.id}
+                  aria-label={"View " + projectListingTitle(job) + " in " + (job.city || "area unavailable")}
+                  className="group flex min-w-0 flex-col gap-4 rounded-2xl border border-border/80 bg-card p-5 transition-colors hover:border-primary/40 hover:bg-secondary/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                      <BriefcaseBusiness className="h-5 w-5" aria-hidden="true" />
                     </div>
-                  )}
-                </>
-              ) : (
-                <div className="flex items-center gap-1 text-sm text-muted-foreground/40">
-                  <Eye className="h-3.5 w-3.5" />
-                  Budget hidden
-                </div>
-              )}
-              {job.preview_only && <span className="text-xs text-muted-foreground">Limited lead preview · site address withheld</span>}
-              {isTrade && job.status === "posted" && (
-                <div className="pt-1">
-                  <span className="text-xs text-primary font-medium">Review lead and submit a quote</span>
-                </div>
-              )}
-            </Link>
-          ))}
-        </div>
-      )}
+                    <Badge variant="outline" className={statusStyle[job.status] ?? "border-border"}>
+                      {job.status.replace(/_/g, " ")}
+                    </Badge>
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <h3 className="text-base font-semibold leading-snug text-foreground group-hover:text-primary">
+                      {projectListingTitle(job)}
+                    </h3>
+                    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      {job.city || "Area not listed"} · Summary only
+                    </p>
+                    {isCustomer || isAdmin || subscriptionActive === true ? (
+                      job.budget_min !== null || job.budget_max !== null ? (
+                        <p className="text-sm font-medium text-foreground">
+                          Customer's indicated budget: £{job.budget_min?.toLocaleString("en-GB") ?? "?"} – £{job.budget_max?.toLocaleString("en-GB") ?? "?"}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">Budget not specified</p>
+                      )
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Full budget details depend on your account entitlements.
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between border-t border-border/60 pt-3 text-sm font-medium text-primary">
+                    <span>View project details</span>
+                    <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-1" aria-hidden="true" />
+                  </div>
+                </Link>
+              ))}
+            </div>
+            {visibleCount < filtered.length && (
+              <div className="flex justify-center">
+                <Button type="button" variant="outline" className="min-h-11" onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}>
+                  <ChevronDown className="mr-2 h-4 w-4" aria-hidden="true" />
+                  Show more projects
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+        {!loading && !error && (
+          <p className="text-center text-xs leading-5 text-muted-foreground">
+            Project summaries are indicative. Verification, award, contact details and exact site access are governed separately.
+          </p>
+        )}
+      </section>
     </div>
   );
 };
