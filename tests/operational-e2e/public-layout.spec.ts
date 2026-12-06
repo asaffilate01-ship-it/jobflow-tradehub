@@ -39,8 +39,17 @@ test("job board shows an accessible summary search without a duplicate posting f
 test("keyboard command navigation exposes public pages without private roles", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await page.keyboard.press("Control+k");
+  // Page navigation resolves before React hydration/effects on a cold CI
+  // browser. Initialise the mounted palette via a real user click first,
+  // then verify the keyboard shortcut after listeners are available.
+  const trigger = page.getByRole("button", { name: "Open quick navigation" });
+  await expect(trigger).toBeVisible();
+  await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Navigate Craftvaro" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.keyboard.press("Control+k");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Admin dashboard", { exact: true })).toHaveCount(0);
   await expect(dialog.getByText("Trader dashboard", { exact: true })).toHaveCount(0);
