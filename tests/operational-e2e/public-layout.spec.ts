@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-for (const width of [390, 768, 1440]) {
+for (const width of [360, 390, 768, 1440]) {
   test(`public Craftvaro shell has no document-wide horizontal overflow at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 860 });
     await page.goto("/");
