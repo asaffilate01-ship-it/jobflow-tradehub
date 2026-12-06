@@ -46,7 +46,7 @@ test("keyboard command navigation exposes public pages without private roles", a
   await expect(dialog.getByText("Trader dashboard", { exact: true })).toHaveCount(0);
   await dialog.getByPlaceholder("Find a page or task...").fill("Find local trades");
   await dialog.getByText("Find local trades", { exact: true }).click();
-  await expect(page).toHaveURL(/\\/marketplace$/);
+  await expect(page).toHaveURL("http://127.0.0.1:8080/marketplace");
   await expect(dialog).toHaveCount(0);
 });
 
