@@ -87,7 +87,7 @@ const SiteEvidenceProjectPage = () => {
     try {
       for (const file of Array.from(files)) {
         const checked = validateEvidenceFile(file);
-        if (!checked.valid) {
+        if ("reason" in checked) {
           failed += 1;
           toast.error(checked.reason);
           continue;
