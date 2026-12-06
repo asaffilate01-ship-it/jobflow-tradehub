@@ -1,4 +1,5 @@
 import { useEvidenceUrls } from "@/hooks/use-evidence-urls";
+import { makeEvidenceStoragePath, validateEvidenceFile } from "@/lib/evidence-upload";
 import type { Database } from "@/integrations/supabase/types";
 import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
@@ -209,20 +210,36 @@ const JobDetailPage = () => {
   const handleEvidenceUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files?.length || !id || !user) return;
     const file = e.target.files[0];
-    const mediaType = file.type.startsWith("video") ? "video" : "photo";
-    const path = `${user.id}/${id}/${Date.now()}_${file.name}`;
-    const { error: uploadErr } = await supabase.storage.from("job-evidence").upload(path, file);
-    if (uploadErr) { toast.error(uploadErr.message); return; }
+    const checked = validateEvidenceFile(file);
+    e.target.value = "";
+    if (!checked.valid) {
+      toast.error(checked.reason);
+      return;
+    }
+    // Storage RLS is keyed by the job UUID in the *first* folder.
+    const path = makeEvidenceStoragePath(id, checked.extension);
+    const { error: uploadErr } = await supabase.storage.from("job-evidence")
+      .upload(path, file, { contentType: checked.contentType });
+    if (uploadErr) {
+      toast.error("Evidence upload failed: " + uploadErr.message);
+      return;
+    }
     const { error: dbErr } = await supabase.from("job_media").insert({
-      job_id: id, uploaded_by: user.id, storage_path: path, media_type: mediaType,
+      job_id: id, uploaded_by: user.id, storage_path: path, media_type: checked.mediaType,
       captured_at: new Date().toISOString(),
     });
-    if (dbErr) toast.error(dbErr.message);
-    else {
-      toast.success("Evidence uploaded!");
-      const { data } = await supabase.from("job_media").select("*").eq("job_id", id).order("created_at", { ascending: false });
-      setEvidence(data ?? []);
+    if (dbErr) {
+      // Only a successful row insert makes the evidence discoverable.
+      // Best-effort cleanup is safe because the customer/trader still owns this path.
+      await supabase.storage.from("job-evidence").remove([path]);
+      toast.error("File uploaded but could not be registered. No evidence record was saved.");
+      return;
     }
+    toast.success("Evidence saved!");
+    const { data, error: refreshErr } = await supabase.from("job_media").select("*")
+      .eq("job_id", id).order("created_at", { ascending: false });
+    if (refreshErr) toast.warning("Evidence saved; the gallery could not refresh. Open it again to view.");
+    else setEvidence(data ?? []);
   };
 
   // --- Compliance cert ---
@@ -565,7 +582,7 @@ const JobDetailPage = () => {
                 <Upload className="h-5 w-5 text-primary" />
                 <div>
                   <div className="text-sm font-medium text-foreground">Upload photo or video</div>
-                  <div className="text-xs text-muted-foreground">GPS & timestamp will be recorded</div>
+                  <div className="text-xs text-muted-foreground">Capture timestamp recorded; GPS location is not collected here</div>
                 </div>
                 <input type="file" accept="image/*,video/*" className="hidden" onChange={handleEvidenceUpload} />
               </label>
