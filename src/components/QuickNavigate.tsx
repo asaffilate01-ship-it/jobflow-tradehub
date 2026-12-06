@@ -14,7 +14,7 @@ import { getQuickNavEntries, quickNavGroups } from "@/lib/quick-navigation";
  * A navigational command palette, not a source of job/customer data or an AI
  * tool. It only links to existing route-gated pages; server RLS still applies.
  */
-const QuickNavigate = () => {
+const QuickNavigate = ({ compact = false }: { compact?: boolean }) => {
   const { user, roles } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -53,15 +53,19 @@ const QuickNavigate = () => {
         variant="outline"
         size="sm"
         onClick={() => setOpen(true)}
-        className="min-h-10 shrink-0 gap-2 rounded-xl border-border/70 bg-background/75 px-3 text-muted-foreground hover:border-primary/30 hover:text-foreground sm:min-w-28"
+        className={
+          compact
+            ? "h-10 w-10 shrink-0 rounded-xl border-border/70 bg-background/75 p-0 text-muted-foreground hover:border-primary/30 hover:text-foreground"
+            : "min-h-10 shrink-0 gap-2 rounded-xl border-border/70 bg-background/75 px-3 text-muted-foreground hover:border-primary/30 hover:text-foreground sm:min-w-28"
+        }
         aria-label="Open quick navigation"
         aria-haspopup="dialog"
         aria-keyshortcuts="Control+K Meta+K"
         title="Jump to a page (Ctrl/⌘+K)"
       >
         <Search className="h-4 w-4" aria-hidden="true" />
-        <span className="hidden text-xs font-medium sm:inline">Jump to</span>
-        <kbd className="ml-auto hidden rounded-md border border-border/80 bg-secondary/60 px-1.5 py-0.5 text-[10px] font-medium lg:inline">
+        <span className={compact ? "sr-only" : "hidden text-xs font-medium sm:inline"}>Jump to</span>
+        <kbd className={compact ? "hidden" : "ml-auto hidden rounded-md border border-border/80 bg-secondary/60 px-1.5 py-0.5 text-[10px] font-medium lg:inline"}>
           ⌘K
         </kbd>
       </Button>
