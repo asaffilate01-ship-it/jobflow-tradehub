@@ -14,7 +14,9 @@ describe("one canonical Craftvaro job-posting workflow", () => {
   });
 
   it("restricts the reviewed posting route to customer/admin roles", () => {
-    expect(routes).toMatch(/path="\/post-job"[\\s\\S]{0,130}allowedRoles=\\{\\["customer", "admin"\\]\\}/);
+    const start = routes.indexOf('path="/post-job" element={');
+    expect(start).toBeGreaterThan(-1);
+    expect(routes.slice(start, start + 200)).toContain('allowedRoles={["customer", "admin"]}');
   });
 
   it("does not fetch raw address, postcode, description or original customer title into general listing cards", () => {
