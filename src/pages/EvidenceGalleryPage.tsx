@@ -70,14 +70,28 @@ const EvidenceGalleryPage = () => {
   const getEvidenceUrl = (path: string) => evidenceUrls[path];
 
   const handleDelete = async (item: MediaItem) => {
-    if (!confirm("Delete this evidence? This cannot be undone.")) return;
+    if (deleting || !window.confirm("Delete this evidence? This cannot be undone.")) return;
     setDeleting(item.id);
-    await supabase.storage.from("job-evidence").remove([item.storage_path]);
-    await supabase.from("job_media").delete().eq("id", item.id);
-    setMedia((prev) => prev.filter((m) => m.id !== item.id));
-    setSelectedItem(null);
-    setDeleting(null);
-    toast.success("Evidence deleted");
+    try {
+      // Storage DELETE RLS validates the existing job_media row, so the
+      // backing object must be removed before its metadata.
+      const { error: storageError } = await supabase.storage.from("job-evidence")
+        .remove([item.storage_path]);
+      if (storageError) throw new Error("Could not remove the stored file: " + storageError.message);
+      const { error: recordError } = await supabase.from("job_media")
+        .delete().eq("id", item.id);
+      if (recordError) {
+        toast.error("File removed, but its evidence record still needs cleanup. Contact support.");
+        return;
+      }
+      setMedia((prev) => prev.filter((m) => m.id !== item.id));
+      setSelectedItem(null);
+      toast.success("Evidence deleted");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Evidence could not be deleted.");
+    } finally {
+      setDeleting(null);
+    }
   };
 
   const phaseLabel = EVIDENCE_PHASES.find((p) => p.value === phaseFilter)?.label ||
