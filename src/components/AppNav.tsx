@@ -13,6 +13,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import NotificationBell from "@/components/NotificationBell";
 import Logo from "@/components/Logo";
+import QuickNavigate from "@/components/QuickNavigate";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useLanguage } from "@/contexts/LanguageContext";
 
@@ -28,6 +29,8 @@ const AppNav = () => {
   const isDriver = roles.includes("driver");
   const isCustomer = roles.includes("customer");
   const isAdmin = roles.includes("admin");
+  const isAgent = roles.includes("agent");
+  const isStaff = roles.includes("staff");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -64,12 +67,17 @@ const AppNav = () => {
     { to: "/dashboard", label: "Trader Portal", icon: LayoutDashboard, show: isTrade },
     { to: "/driver", label: "Driver Hub", icon: Truck, show: isDriver },
     { to: "/admin", label: "Admin Console", icon: Shield, show: isAdmin },
+    { to: "/agent", label: "Agent Portal", icon: LayoutDashboard, show: isAgent },
+    { to: "/dashboard", label: "Staff Workspace", icon: Briefcase, show: isStaff && !isTrade },
   ].filter((p) => p.show);
 
-  const roleLabel = isAdmin ? "Admin" : isTrade ? "Tradesperson" : isDriver ? "Driver" : isCustomer ? "Customer" : "Member";
+  const roleLabel = isAdmin ? "Admin" : isTrade ? "Tradesperson" : isDriver ? "Driver" : isAgent ? "Agent" : isStaff ? "Staff" : isCustomer ? "Customer" : "Member";
   const email = user?.email ?? "";
   const initials = email.slice(0, 2).toUpperCase() || "CV";
-  const isActive = (to: string) => (to === "/" ? location.pathname === "/" : location.pathname.startsWith(to));
+  const isActive = (to: string) =>
+    to === "/" || to === "/home"
+      ? location.pathname === "/" || location.pathname === "/home"
+      : location.pathname === to || location.pathname.startsWith(to + "/");
 
   return (
     <nav className="sticky top-0 z-50 border-b border-border/50 bg-background/80 backdrop-blur-xl">
@@ -105,17 +113,23 @@ const AppNav = () => {
           })}
         </div>
 
-        <div className="ml-auto hidden xl:flex items-center gap-2">
+        {/* A single mounted palette avoids duplicate global shortcut listeners. */}
+        <div className="ml-auto shrink-0">
+          <QuickNavigate compact />
+        </div>
+        <div className="hidden xl:flex items-center gap-2">
           <LanguageSwitcher />
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate("/post-job")}
-            className="gap-1.5 font-semibold text-accent hover:text-accent hover:bg-accent/10"
-          >
-            <Plus className="h-4 w-4" />
-            Post a job
-          </Button>
+          {(!user || isCustomer || isAdmin) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate("/post-job")}
+              className="gap-1.5 font-semibold text-accent hover:text-accent hover:bg-accent/10"
+            >
+              <Plus className="h-4 w-4" />
+              Post a job
+            </Button>
+          )}
 
           <button
             onClick={() => setDark(!dark)}
@@ -179,7 +193,7 @@ const AppNav = () => {
         </div>
 
         {/* Mobile controls */}
-        <div className="ml-auto flex items-center gap-1 xl:hidden">
+        <div className="flex items-center gap-1 xl:hidden">
           {user && <NotificationBell />}
           <button
             onClick={() => setDark(!dark)}
@@ -290,13 +304,15 @@ const AppNav = () => {
               )}
 
               <div className="mt-auto space-y-2 pt-6">
-                <Link
-                  to="/post-job"
-                  className="flex items-center justify-center gap-2 rounded-xl bg-accent px-3 py-3 text-sm font-semibold text-accent-foreground shadow-sm"
-                >
-                  <Plus className="h-4 w-4" />
-                  Post a job
-                </Link>
+                {(!user || isCustomer || isAdmin) && (
+                  <Link
+                    to="/post-job"
+                    className="flex items-center justify-center gap-2 rounded-xl bg-accent px-3 py-3 text-sm font-semibold text-accent-foreground shadow-sm"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Post a job
+                  </Link>
+                )}
                 {user ? (
                   <button
                     onClick={() => { signOut(); setMobileOpen(false); }}
