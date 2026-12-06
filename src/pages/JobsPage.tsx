@@ -288,12 +288,18 @@ const JobsPage = () => {
                       <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
                       {job.city || "Area not listed"} · Summary only
                     </p>
-                    {job.budget_min !== null || job.budget_max !== null ? (
-                      <p className="text-sm font-medium text-foreground">
-                        Customer's indicated budget: £{job.budget_min?.toLocaleString("en-GB") ?? "?"} – £{job.budget_max?.toLocaleString("en-GB") ?? "?"}
-                      </p>
+                    {isCustomer || isAdmin || subscriptionActive === true ? (
+                      job.budget_min !== null || job.budget_max !== null ? (
+                        <p className="text-sm font-medium text-foreground">
+                          Customer's indicated budget: £{job.budget_min?.toLocaleString("en-GB") ?? "?"} – £{job.budget_max?.toLocaleString("en-GB") ?? "?"}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">Budget not specified</p>
+                      )
                     ) : (
-                      <p className="text-xs text-muted-foreground">Budget not specified</p>
+                      <p className="text-xs text-muted-foreground">
+                        Full budget details depend on your account entitlements.
+                      </p>
                     )}
                   </div>
                   <div className="flex items-center justify-between border-t border-border/60 pt-3 text-sm font-medium text-primary">
