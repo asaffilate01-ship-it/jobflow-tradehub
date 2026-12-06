@@ -17,7 +17,7 @@ const supportedMedia: Record<string, { extension: string; mediaType: "photo" | "
   "video/quicktime": { extension: "mov", mediaType: "video", maxBytes: EVIDENCE_MAX_VIDEO_BYTES },
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FOLDER = /^[a-z0-9_-]{1,64}$/;
+const FOLDER = /^[a-z0-9_-]{1,64}$/i;
 
 export type EvidenceValidation =
   | { valid: true; extension: string; mediaType: "photo" | "video"; contentType: string }
