@@ -15,13 +15,24 @@ const ProtectedRoute = ({ children, allowedRoles, requireAuth = true }: Protecte
   const { user, roles, loading } = useAuth();
 
   useEffect(() => {
+    // Private pages must not be indexed, but leaving the route must not leave
+    // "noindex" stuck on the public homepage in a client-side SPA transition.
     let robots = document.querySelector('meta[name="robots"]');
+    const created = !robots;
     if (!robots) {
       robots = document.createElement("meta");
       robots.setAttribute("name", "robots");
       document.head.appendChild(robots);
     }
+    const previous = robots.getAttribute("content");
     robots.setAttribute("content", "noindex,nofollow");
+    return () => {
+      // Do not clobber a newer page's metadata if it changed in the meantime.
+      if (robots?.getAttribute("content") !== "noindex,nofollow") return;
+      if (created) robots.remove();
+      else if (previous === null) robots.removeAttribute("content");
+      else robots.setAttribute("content", previous);
+    };
   }, []);
 
   if (loading) {
