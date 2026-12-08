@@ -33,9 +33,8 @@ const SubscriptionPage = () => {
         body: { priceId },
       });
       if (error) throw error;
-      if (data?.url) {
-        window.open(data.url, "_blank");
-      }
+      if (!data?.url) throw new Error("Checkout is temporarily unavailable. Please try again.");
+      window.open(data.url, "_blank", "noopener,noreferrer");
     } catch (err: any) {
       toast.error(err.message || "Failed to start checkout");
     } finally {
@@ -47,7 +46,8 @@ const SubscriptionPage = () => {
     try {
       const { data, error } = await supabase.functions.invoke("customer-portal");
       if (error) throw error;
-      if (data?.url) window.open(data.url, "_blank");
+      if (!data?.url) throw new Error("The billing portal is temporarily unavailable. Please try again.");
+      window.open(data.url, "_blank", "noopener,noreferrer");
     } catch (err: any) {
       toast.error(err.message || "Failed to open portal");
     }
@@ -77,21 +77,21 @@ const SubscriptionPage = () => {
     <div className="space-y-8">
       <div className="text-center">
         <h1 className="text-3xl font-bold tracking-tight">Choose Your Plan</h1>
-        <p className="text-muted-foreground mt-2">Unlock the full Craftvaro platform</p>
+        <p className="text-muted-foreground mt-2">Find suitable work and manage your trade business</p>
       </div>
 
       {currentTier !== "free" && (
-        <div className="glass-card p-4 flex items-center justify-between">
+        <div className="glass-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <span className="text-sm text-muted-foreground">Current plan: </span>
             <span className="font-semibold text-foreground">{SUBSCRIPTION_TIERS[currentTier].name}</span>
             {subscriptionEnd && (
               <span className="text-xs text-muted-foreground ml-2">
-                Renews {new Date(subscriptionEnd).toLocaleDateString()}
+                Current period ends {new Date(subscriptionEnd).toLocaleDateString()}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="ghost" size="sm" onClick={refresh} className="gap-1">
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </Button>
@@ -102,6 +102,11 @@ const SubscriptionPage = () => {
         </div>
       )}
 
+
+      <div className="rounded-xl border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
+        <p className="font-semibold text-foreground">Membership, verification and job access are separate.</p>
+        <p className="mt-1">Paid membership does not guarantee enquiries or awarded work. Marketplace participation depends on verification, relevant credentials and availability. Private customer details must only be used with authorisation for the relevant job.</p>
+      </div>
 
       <div className="grid md:grid-cols-3 gap-6">
         {(Object.entries(SUBSCRIPTION_TIERS) as [SubscriptionTier, typeof SUBSCRIPTION_TIERS[SubscriptionTier]][]).map(
@@ -149,7 +154,7 @@ const SubscriptionPage = () => {
                     <Button
                       className="w-full font-semibold gap-2"
                       onClick={() => handleCheckout(tier.price_id!)}
-                      disabled={checkoutLoading === tier.price_id}
+                      disabled={checkoutLoading !== null}
                     >
                       {checkoutLoading === tier.price_id ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
