@@ -8,7 +8,7 @@ export const SUBSCRIPTION_TIERS = {
     features: [
       "Create your trader account",
       "Complete identity and credential verification",
-      "Upgrade to appear in searches and receive opportunities",
+      "Verified paid membership is required for marketplace opportunities",
     ],
   },
   basic: {
@@ -18,8 +18,8 @@ export const SUBSCRIPTION_TIERS = {
     price_id: "price_1THXB3PFw8eRtNbtl1PvsPQy",
     features: [
       "Active Craftvaro marketplace membership",
-      "Marketplace profile card",
-      "Full job details & customer contact",
+      "Marketplace profile after verification",
+      "Discover relevant jobs; private details require customer authorisation",
       "Submit quotes on jobs",
       "In-app messaging",
     ],
@@ -32,13 +32,13 @@ export const SUBSCRIPTION_TIERS = {
     features: [
       "Everything in Basic",
       "BASIC CAM photo/video evidence",
-      "Compliance certificates (Gas Safe, EICR, RICS)",
-      "Material ordering & delivery",
+      "Manage relevant compliance records and certificates",
+      "Material ordering and delivery where available",
       "Job task management & milestones",
       "Change orders & snagging",
-      "Trade accounts & merchant integration",
+      "Trade accounts and supported merchant connections",
       "Analytics dashboard",
-      "Payroll & CIS management",
+      "Payroll and CIS record management",
     ],
   },
 } as const;
