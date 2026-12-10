@@ -46,6 +46,10 @@ export default function PropertyProjectsPage() {
           </Link>
         ))}
       </div>
+      <section className="glass-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-2"><h2 className="text-xl font-semibold">Manage property portfolios or commercial works?</h2><p className="text-sm text-muted-foreground">Prepare a structured brief for repairs, voids, retrofit and planned maintenance across one or more properties.</p></div>
+        <Button asChild className="min-h-11 shrink-0"><Link to="/commercial-partners">Commercial work brief</Link></Button>
+      </section>
       <section className="grid gap-6 md:grid-cols-2">
         <div className="glass-card p-6 space-y-3">
           <h2 className="text-xl font-semibold">
