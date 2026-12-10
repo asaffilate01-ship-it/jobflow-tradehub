@@ -27,6 +27,7 @@ export const quickNavEntries: readonly QuickNavItem[] = [
   { to: "/marketplace", label: "Find local trades", group: "Explore", keywords: "directory search verified contractor" },
   { to: "/jobs", label: "Project board", group: "Explore", keywords: "jobs opportunities browse" },
   { to: "/property-projects", label: "Property projects", group: "Explore", keywords: "renovations portfolios construction" },
+  { to: "/commercial-partners", label: "Commercial property partners", group: "Explore", keywords: "council housing agents property work packages retrofit domureva gabley dokuvera" },
   { to: "/post-job", label: "Post a project", group: "My work", keywords: "customer create job quote brief", roles: ["customer", "admin"] },
   { to: "/my-projects", label: "My customer projects", group: "My work", keywords: "customer dashboard tasks milestones", roles: ["customer", "admin"] },
   { to: "/repair-assist", label: "Repair Assist", group: "My work", keywords: "customer faults repair diagnosis", roles: ["customer", "admin"] },
