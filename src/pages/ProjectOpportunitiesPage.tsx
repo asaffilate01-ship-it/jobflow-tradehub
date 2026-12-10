@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { procurementSources, deadlineState, filterOpportunityRecords } from "@/features/projects/opportunities";
+import { ExternalLink, RefreshCw } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -44,7 +46,8 @@ export default function ProjectOpportunitiesPage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [nation, setNation] = useState("");
-  const [kind, setKind] = useState(funding ? "funding" : "");
+  const [kind, setKind] = useState("");
+  const [deadlineFilter, setDeadlineFilter] = useState<"all" | "open" | "passed">("all");
   const [savedOnly, setSavedOnly] = useState(false);
   const [draft, setDraft] = useState(empty);
   const [editing, setEditing] = useState<string | null>(null);
@@ -54,6 +57,7 @@ export default function ProjectOpportunitiesPage() {
     data: rows = [],
     isLoading,
     error,
+    refetch,
   } = useQuery({
     queryKey: ["project-opportunities", user?.id, admin],
     queryFn: async () => {
@@ -66,7 +70,7 @@ export default function ProjectOpportunitiesPage() {
       return data;
     },
   });
-  const { data: saves = [] } = useQuery({
+  const { data: saves = [], isLoading: savesLoading, error: savesError, refetch: retrySaves } = useQuery({
     queryKey: ["opportunity-saves", user?.id],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -79,17 +83,10 @@ export default function ProjectOpportunitiesPage() {
     enabled: !!user,
   });
   const saved = new Set(saves.map((s) => s.opportunity_id));
-  const filtered = rows.filter(
-    (r) =>
-      (!category || r.project_category === category) &&
-      (!nation || r.nation === nation) &&
-      (!kind || r.opportunity_kind === kind) &&
-      (!savedOnly || saved.has(r.id)) &&
-      [r.title, r.summary, r.council_name, r.postcode_area, r.source_reference]
-        .join(" ")
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
+  const filtered = filterOpportunityRecords(rows, {
+    search, category, nation, kind: funding ? "funding" : kind,
+    savedOnly: !!user && savedOnly, saved, deadline: deadlineFilter, admin,
+  });
   async function saveRecord(e: React.FormEvent) {
     e.preventDefault();
     if (!safeSourceUrl(draft.source_url))
@@ -172,6 +169,22 @@ export default function ProjectOpportunitiesPage() {
           ? "Curate planning, tender and funding records. Confirm reuse rights and remove personal details before publication."
           : "Source intelligence for larger property work. Planning records are not homeowner enquiries; use the original source to check status and permitted next steps."}
       </p>
+      {!funding && (
+        <section className="glass-card p-4 sm:p-6 space-y-4" aria-labelledby="procurement-sources">
+          <div>
+            <h2 id="procurement-sources" className="text-lg font-semibold">Find council and housing contracts</h2>
+            <p className="text-sm text-muted-foreground mt-1">Explore official procurement and supplier registration sites. These are external sources, not live Craftvaro partnerships, guaranteed jobs or automated tender imports.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {procurementSources.map(source => (
+              <a key={source.id} href={source.url} target="_blank" rel="noopener noreferrer" className="min-w-0 rounded-xl border border-border p-4 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-primary">
+                <span className="flex items-center justify-between gap-2 font-semibold">{source.name}<ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" /></span>
+                <span className="block mt-1 text-sm text-muted-foreground">{source.description}</span>
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
       {admin && (
         <form onSubmit={saveRecord} className="glass-card p-5 space-y-4">
           <h2 className="font-semibold">
@@ -336,20 +349,30 @@ export default function ProjectOpportunitiesPage() {
           </select>
         )}
       </div>
-      <label className="flex gap-2 items-center text-sm">
+      <div className="flex flex-wrap gap-3 items-center">
+        <select aria-label="Deadline filter" className="border rounded-md p-3 bg-background" value={deadlineFilter} onChange={e => setDeadlineFilter(e.target.value as typeof deadlineFilter)}>
+          <option value="all">All deadlines</option><option value="open">Future or due today</option><option value="passed">Deadline passed</option>
+        </select>
+        {user && <label className="flex gap-2 items-center text-sm">
         <input
           type="checkbox"
           checked={savedOnly}
           onChange={(e) => setSavedOnly(e.target.checked)}
         />
         Saved only
-      </label>
+      </label>}
+        <Button variant="outline" onClick={() => { setSearch(""); setCategory(""); setNation(""); setKind(""); setSavedOnly(false); setDeadlineFilter("all"); }}>Clear filters</Button>
+        <Button variant="ghost" onClick={() => void refetch()}><RefreshCw className="h-4 w-4 mr-2" /> Refresh</Button>
+      </div>
+      {user && savesError && <p role="alert" className="text-sm">Saved records are unavailable. <Button variant="link" onClick={() => void retrySaves()}>Retry saved records</Button></p>}
       {error ? (
         <p role="alert" className="glass-card p-6">
-          Opportunities could not be loaded. Please retry or contact support.
+          Opportunities could not be loaded. <Button variant="link" onClick={() => void refetch()}>Retry now</Button>
         </p>
-      ) : isLoading ? (
+      ) : isLoading || (savedOnly && savesLoading) ? (
         <p role="status">Loading opportunities…</p>
+      ) : savedOnly && savesError ? (
+        <p role="status">Cannot verify saved opportunities. Retry or clear the filter.</p>
       ) : !filtered.length ? (
         <div className="glass-card p-8">
           <h2 className="font-semibold">No matching published opportunities</h2>
@@ -367,8 +390,7 @@ export default function ProjectOpportunitiesPage() {
                 <Badge variant="secondary">
                   {categoryLabel(r.project_category)}
                 </Badge>
-                {r.deadline &&
-                  r.deadline < new Date().toISOString().slice(0, 10) && (
+                {deadlineState(r.deadline) === "passed" && (
                     <Badge variant="outline">Deadline passed</Badge>
                   )}
                 {admin && (
@@ -412,13 +434,7 @@ export default function ProjectOpportunitiesPage() {
                     </a>
                   </Button>
                 )}
-                <Button
-                  disabled={busy}
-                  variant="outline"
-                  onClick={() => toggleSave(r)}
-                >
-                  {saved.has(r.id) ? "Unsave" : "Save"}
-                </Button>
+                {user && <Button disabled={busy || savesLoading || !!savesError} variant="outline" onClick={() => toggleSave(r)}>{saved.has(r.id) ? "Unsave" : "Save"}</Button>}
                 {admin && (
                   <>
                     <Button disabled={busy} onClick={() => publish(r)}>
