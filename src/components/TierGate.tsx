@@ -19,7 +19,7 @@ interface TierGateProps {
  */
 const TierGate = ({ required, children, feature }: TierGateProps) => {
   const { roles } = useAuth();
-  const { hasTier, loading } = useSubscription();
+  const { hasTier, loading, error, refresh } = useSubscription();
 
   if (roles.includes("admin")) return <>{children}</>;
 
@@ -31,6 +31,15 @@ const TierGate = ({ required, children, feature }: TierGateProps) => {
     );
   }
 
+  if (error) {
+    return (
+      <div role="alert" className="max-w-lg mx-auto text-center glass-card p-6 space-y-4">
+        <h1 className="text-xl font-semibold">Membership could not be checked</h1>
+        <p className="text-sm text-muted-foreground">Retry verification before accessing this feature. You do not need to buy another subscription.</p>
+        <Button onClick={refresh}>Retry membership check</Button>
+      </div>
+    );
+  }
   if (hasTier(required)) return <>{children}</>;
 
   const tier = SUBSCRIPTION_TIERS[required];

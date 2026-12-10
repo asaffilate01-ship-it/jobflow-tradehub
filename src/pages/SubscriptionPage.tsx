@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { safeBillingUrl } from "@/lib/subscription-state";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -12,8 +13,14 @@ import { usePageMeta } from "@/hooks/use-page-meta";
 const SubscriptionPage = () => {
   usePageMeta("Plans & pricing", "Compare Craftvaro Free, Basic and Premium plans for trade businesses.");
   const { user } = useAuth();
-  const { tier: currentTier, subscriptionEnd, loading, refresh } = useSubscription();
+  const { tier: currentTier, subscriptionEnd, loading, error, refreshError, refresh } = useSubscription();
   const [checkoutLoading, setCheckoutLoading] = useState<string | null>(null);
+
+  const [billingLink, setBillingLink] = useState<{ owner: string; url: string; kind: "checkout" | "portal" } | null>(null);
+  const busy = useRef(false);
+  const owner = user?.id;
+  const currentOwner = useRef(owner);
+  useEffect(() => { currentOwner.current = owner; setBillingLink(null); }, [owner]);
 
   // Re-verify against Stripe once on mount so a fresh checkout is picked up.
   useEffect(() => {
@@ -22,36 +29,30 @@ const SubscriptionPage = () => {
   }, [user?.id]);
 
 
-  const handleCheckout = async (priceId: string) => {
-    if (!user) {
-      toast.error("Please sign in first");
-      return;
-    }
-    setCheckoutLoading(priceId);
+  const requestBilling = async (kind: "checkout" | "portal", priceId?: string) => {
+    if (!owner || error || loading || busy.current) return;
+    if (kind === "checkout" && (currentTier !== "free" || refreshError)) return;
+    busy.current = true;
+    setCheckoutLoading(priceId ?? "portal");
+    setBillingLink(null);
     try {
-      const { data, error } = await supabase.functions.invoke("create-checkout", {
-        body: { priceId },
-      });
-      if (error) throw error;
-      if (!data?.url) throw new Error("Checkout is temporarily unavailable. Please try again.");
-      window.open(data.url, "_blank", "noopener,noreferrer");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to start checkout");
+      const result = kind === "checkout"
+        ? await supabase.functions.invoke("create-checkout", { body: { priceId } })
+        : await supabase.functions.invoke("customer-portal");
+      if (result.error) throw result.error;
+      const url = safeBillingUrl(result.data?.url, kind);
+      if (!url) throw new Error("The billing link is temporarily unavailable.");
+      if (currentOwner.current === owner) setBillingLink({ owner, url, kind });
+    } catch {
+      if (currentOwner.current === owner) toast.error("Could not prepare billing. Please try again.");
     } finally {
+      busy.current = false;
       setCheckoutLoading(null);
     }
   };
 
-  const handleManage = async () => {
-    try {
-      const { data, error } = await supabase.functions.invoke("customer-portal");
-      if (error) throw error;
-      if (!data?.url) throw new Error("The billing portal is temporarily unavailable. Please try again.");
-      window.open(data.url, "_blank", "noopener,noreferrer");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to open portal");
-    }
-  };
+  const handleCheckout = (priceId: string) => requestBilling("checkout", priceId);
+  const handleManage = () => requestBilling("portal");
 
   const tierIcons: Record<SubscriptionTier, typeof Star> = {
     free: Star,
@@ -73,6 +74,16 @@ const SubscriptionPage = () => {
     );
   }
 
+  if (error) {
+    return (
+      <div className="glass-card max-w-lg mx-auto p-6 space-y-4" role="alert">
+        <h1 className="text-xl font-semibold">Membership status unavailable</h1>
+        <p className="text-sm text-muted-foreground">We could not check your membership. Retry rather than purchase a duplicate subscription.</p>
+        <Button onClick={refresh}>Retry membership check</Button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
       <div className="text-center">
@@ -80,6 +91,13 @@ const SubscriptionPage = () => {
         <p className="text-muted-foreground mt-2">Find suitable work and manage your trade business</p>
       </div>
 
+      {refreshError && <div role="status" className="rounded-lg border p-4 text-sm">Stripe refresh was unavailable. Showing the stored membership record. <Button variant="link" onClick={refresh}>Retry</Button></div>}
+      {billingLink && billingLink.owner === owner && (
+        <div role="status" className="glass-card p-4 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+          <p className="text-sm">Your secure Stripe {billingLink.kind === "checkout" ? "checkout" : "billing portal"} link is ready. Continue to Stripe to confirm.</p>
+          <Button asChild><a href={billingLink.url} target="_blank" rel="noopener noreferrer">Continue to Stripe <ExternalLink className="h-4 w-4 ml-2" /></a></Button>
+        </div>
+      )}
       {currentTier !== "free" && (
         <div className="glass-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -95,7 +113,7 @@ const SubscriptionPage = () => {
             <Button variant="ghost" size="sm" onClick={refresh} className="gap-1">
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </Button>
-            <Button variant="outline" size="sm" onClick={handleManage} className="gap-1">
+            <Button variant="outline" size="sm" onClick={handleManage} disabled={checkoutLoading !== null} className="gap-1">
               <ExternalLink className="h-3.5 w-3.5" /> Manage Subscription
             </Button>
           </div>
@@ -147,14 +165,18 @@ const SubscriptionPage = () => {
                       {isCurrent ? "Current Plan" : "Free"}
                     </Button>
                   ) : isCurrent ? (
-                    <Button variant="outline" className="w-full" onClick={handleManage}>
+                    <Button variant="outline" className="w-full" onClick={handleManage} disabled={checkoutLoading !== null}>
                       Manage Plan
+                    </Button>
+                  ) : currentTier !== "free" ? (
+                    <Button variant="outline" className="w-full" onClick={handleManage} disabled={checkoutLoading !== null}>
+                      Manage or change plan
                     </Button>
                   ) : (
                     <Button
                       className="w-full font-semibold gap-2"
                       onClick={() => handleCheckout(tier.price_id!)}
-                      disabled={checkoutLoading !== null}
+                      disabled={checkoutLoading !== null || refreshError}
                     >
                       {checkoutLoading === tier.price_id ? (
                         <Loader2 className="h-4 w-4 animate-spin" />

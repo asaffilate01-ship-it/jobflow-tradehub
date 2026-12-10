@@ -4,7 +4,6 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 
 type AppRole = Database["public"]["Enums"]["app_role"];
-
 interface AuthContextType {
   session: Session | null;
   user: User | null;
@@ -12,80 +11,56 @@ interface AuthContextType {
   loading: boolean;
   signOut: () => Promise<void>;
 }
-
-const AuthContext = createContext<AuthContextType>({
-  session: null,
-  user: null,
-  roles: [],
-  loading: true,
-  signOut: async () => {},
-});
-
+type Snapshot = Pick<AuthContextType, "session" | "user" | "roles" | "loading">;
+const initial: Snapshot = { session: null, user: null, roles: [], loading: true };
+const AuthContext = createContext<AuthContextType>({ ...initial, signOut: async () => {} });
 export const useAuth = () => useContext(AuthContext);
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
-  const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
-  const [roles, setRoles] = useState<AppRole[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const fetchRoles = async (userId: string) => {
-    const { data } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", userId);
-    setRoles(data?.map((r) => r.role) ?? []);
-  };
-
+  const [snapshot, setSnapshot] = useState<Snapshot>(initial);
   useEffect(() => {
-    let initialised = false;
+    let active = true;
+    let version = 0;
+    let eventSeen = false;
+    let pending: ReturnType<typeof setTimeout> | undefined;
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
-        setSession(session);
-        setUser(session?.user ?? null);
-        if (session?.user) {
-          // Use setTimeout to avoid Supabase deadlock, but await the result
-          setTimeout(async () => {
-            await fetchRoles(session.user.id);
-            if (!initialised) {
-              initialised = true;
-              setLoading(false);
-            }
-          }, 0);
-        } else {
-          setRoles([]);
-          if (!initialised) {
-            initialised = true;
-            setLoading(false);
-          }
+    const accept = (session: Session | null) => {
+      if (!active) return;
+      const request = ++version;
+      if (pending !== undefined) clearTimeout(pending);
+      const user = session?.user ?? null;
+      // Identity and roles must change together; never carry a previous user's role.
+      setSnapshot({ session, user, roles: [], loading: !!user });
+      if (!user) return;
+      // Defer the query until the auth callback returns; reject stale responses.
+      pending = setTimeout(async () => {
+        try {
+          const { data, error } = await supabase.from("user_roles").select("role").eq("user_id", user.id);
+          if (active && request === version) setSnapshot({ session, user, roles: error ? [] : (data?.map(r => r.role) ?? []), loading: false });
+        } catch {
+          if (active && request === version) setSnapshot({ session, user, roles: [], loading: false });
         }
-      }
-    );
-
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        await fetchRoles(session.user.id);
-      }
-      if (!initialised) {
-        initialised = true;
-        setLoading(false);
-      }
+      }, 0);
+    };
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      eventSeen = true;
+      accept(session);
     });
-
-    return () => subscription.unsubscribe();
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (active && !eventSeen) accept(error ? null : data.session);
+    }).catch(() => { if (active && !eventSeen) accept(null); });
+    return () => {
+      active = false;
+      version++;
+      if (pending !== undefined) clearTimeout(pending);
+      subscription.unsubscribe();
+    };
   }, []);
 
   const signOut = async () => {
-    await supabase.auth.signOut();
-    setRoles([]);
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+    // SIGNED_OUT is authoritative; don't overwrite a subsequent sign-in.
   };
-
-  return (
-    <AuthContext.Provider value={{ session, user, roles, loading, signOut }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={{ ...snapshot, signOut }}>{children}</AuthContext.Provider>;
 };

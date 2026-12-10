@@ -14,6 +14,7 @@ import {
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { usePageMeta } from "@/hooks/use-page-meta";
+import { projectListingTitle } from "@/lib/job-board";
 
 const TraderDashboard = () => {
   usePageMeta("Trader portal");
@@ -24,64 +25,63 @@ const TraderDashboard = () => {
   const [upcomingMilestones, setUpcomingMilestones] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<any>(null);
+  const [failed, setFailed] = useState(false);
+  const [loadedOwner, setLoadedOwner] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const owner = user?.id;
 
   useEffect(() => {
-    if (!user) return;
+    let current = true;
+    setLoading(true);
+    setFailed(false);
+    setLoadedOwner(null);
+    if (!owner) return;
     const fetchDashboard = async () => {
-      const [{ data: companies }, { data: prof }] = await Promise.all([
-        supabase.from("trade_companies").select("id").eq("owner_profile_id", user.id),
-        supabase.from("profiles").select("full_name, company_name, trade_specialism, rating, verified, kyc_status").eq("id", user.id).single(),
-      ]);
-
-      setProfile(prof);
-      const companyIds = companies?.map((c) => c.id) ?? [];
-
-      const [{ data: quotes }, { data: jobs }, { data: awards }] = await Promise.all([
-        supabase.from("quotes").select("id, status, total_amount").in("trade_company_id", companyIds),
-        supabase.from("jobs").select("id, title, requested_trade, city, status, created_at, budget_min, budget_max").in("status", ["posted", "quoted", "awarded", "active"]).order("created_at", { ascending: false }).limit(6),
-        supabase.from("job_awards").select("job_id").in("trade_company_id", companyIds),
-      ]);
-
-      const pendingQuotes = quotes?.filter((q) => q.status === "submitted").length ?? 0;
-      const acceptedQuotes = quotes?.filter((q) => q.status === "accepted") ?? [];
-      const revenue = acceptedQuotes.reduce((sum, q) => sum + (q.total_amount ?? 0), 0);
-      const awardedJobIds = awards?.map((a) => a.job_id) ?? [];
-
-      if (awardedJobIds.length) {
-        const { data: milestones } = await supabase
-          .from("job_milestones")
-          .select("id, title, due_date, status, amount, job_id")
-          .in("job_id", awardedJobIds)
-          .eq("status", "pending")
-          .not("due_date", "is", null)
-          .order("due_date", { ascending: true })
-          .limit(5);
-        setUpcomingMilestones(milestones ?? []);
-
-        const { data: logs } = await supabase
-          .from("daily_logs")
-          .select("id, log_date, work_summary, weather, crew_count, hours_on_site, job_id")
-          .in("job_id", awardedJobIds)
-          .order("log_date", { ascending: false })
-          .limit(3);
-        setRecentLogs(logs ?? []);
+      try {
+        const [companyRes, profileRes] = await Promise.all([
+          supabase.from("trade_companies").select("id").eq("owner_profile_id", owner),
+          supabase.from("profiles").select("full_name, company_name, trade_specialism, rating, verified, kyc_status").eq("id", owner).single(),
+        ]);
+        if (companyRes.error || profileRes.error) throw new Error("Dashboard profile unavailable");
+        const companyIds = companyRes.data?.map(c => c.id) ?? [];
+        const [quoteRes, jobRes, awardRes] = await Promise.all([
+          companyIds.length ? supabase.from("quotes").select("id,status,total_amount").in("trade_company_id", companyIds) : { data: [], error: null },
+          supabase.from("jobs").select("id,requested_trade,city,project_category,status,created_at,budget_min,budget_max").in("status", ["posted", "quoted"]).order("created_at", { ascending: false }).limit(6),
+          companyIds.length ? supabase.from("job_awards").select("job_id").in("trade_company_id", companyIds) : { data: [], error: null },
+        ]);
+        if (quoteRes.error || jobRes.error || awardRes.error) throw new Error("Dashboard work unavailable");
+        const awardedJobIds = [...new Set(awardRes.data?.map(a => a.job_id) ?? [])];
+        const [milestoneRes, logRes, mediaRes, ownedRes] = await Promise.all([
+          awardedJobIds.length ? supabase.from("job_milestones").select("id,title,due_date,status,amount,job_id").in("job_id", awardedJobIds).eq("status", "pending").not("due_date", "is", null).order("due_date", { ascending: true }).limit(5) : { data: [], error: null },
+          awardedJobIds.length ? supabase.from("daily_logs").select("id,log_date,work_summary,weather,crew_count,hours_on_site,job_id").in("job_id", awardedJobIds).order("log_date", { ascending: false }).limit(3) : { data: [], error: null },
+          supabase.from("job_media").select("id", { count: "exact", head: true }).eq("uploaded_by", owner),
+          awardedJobIds.length ? supabase.from("jobs").select("id,status").in("id", awardedJobIds) : { data: [], error: null },
+        ]);
+        if (milestoneRes.error || logRes.error || mediaRes.error || ownedRes.error) throw new Error("Dashboard records unavailable");
+        if (!current) return;
+        const quotes = quoteRes.data ?? [];
+        const ownedJobs = ownedRes.data ?? [];
+        setProfile(profileRes.data);
+        setRecentJobs(jobRes.data ?? []);
+        setRecentLogs(logRes.data ?? []);
+        setUpcomingMilestones(milestoneRes.data ?? []);
+        setStats({
+          activeJobs: ownedJobs.filter(j => ["awarded", "active"].includes(j.status)).length,
+          pendingQuotes: quotes.filter(q => q.status === "submitted").length,
+          totalOrders: 0,
+          revenue: quotes.filter(q => q.status === "accepted").reduce((sum, q) => sum + (q.total_amount ?? 0), 0),
+          completedJobs: ownedJobs.filter(j => j.status === "completed").length,
+          evidenceCount: mediaRes.count ?? 0,
+        });
+        setLoadedOwner(owner);
+        setLoading(false);
+      } catch {
+        if (current) { setLoadedOwner(owner); setFailed(true); setLoading(false); }
       }
-
-      const { count: evidenceCount } = await supabase
-        .from("job_media")
-        .select("id", { count: "exact", head: true })
-        .eq("uploaded_by", user.id);
-
-      const { data: ownedJobs, error: ownedError } = companyIds.length
-        ? await supabase.from("jobs").select("id,status").in("id", awardedJobIds)
-        : { data: [], error: null };
-      if (ownedError) console.error("Could not load awarded job counts", ownedError.message);
-      setStats({ activeJobs: ownedJobs?.filter(j => ["awarded", "active"].includes(j.status)).length ?? 0, pendingQuotes, totalOrders: 0, revenue, completedJobs: ownedJobs?.filter(j => j.status === "completed").length ?? 0, evidenceCount: evidenceCount ?? 0 });
-      setRecentJobs(jobs ?? []);
-      setLoading(false);
     };
-    fetchDashboard();
-  }, [user]);
+    void fetchDashboard();
+    return () => { current = false; };
+  }, [owner, retry]);
 
   const statusConfig: Record<string, { icon: any; color: string; bg: string }> = {
     posted: { icon: Clock, color: "text-muted-foreground", bg: "bg-muted" },
@@ -109,6 +109,15 @@ const TraderDashboard = () => {
     { to: "/compliance", icon: Shield, iconColor: "text-destructive", title: "Certificates", desc: "Manage compliance docs" },
   ];
 
+  if (loading || loadedOwner !== owner) return <div role="status" className="glass-card p-6">Loading your work overview…</div>;
+  if (failed) return (
+    <div role="alert" className="glass-card p-6 space-y-4">
+      <h1 className="text-xl font-semibold">Your work overview could not load</h1>
+      <p className="text-sm text-muted-foreground">We could not verify your jobs and business records. Retry rather than relying on incomplete totals.</p>
+      <Button onClick={() => setRetry(value => value + 1)}>Retry dashboard</Button>
+      <Button asChild variant="outline" className="ml-2"><Link to="/jobs">Browse job board</Link></Button>
+    </div>
+  );
   return (
     <div className="space-y-8 page-enter">
       {/* Welcome header */}
@@ -264,7 +273,7 @@ const TraderDashboard = () => {
                 <div className="empty-state py-10">
                   <Briefcase className="empty-state-icon" />
                   <p className="empty-state-title">No available jobs</p>
-                  <p className="empty-state-desc">New jobs in your area will appear here. Check back soon!</p>
+                  <p className="empty-state-desc">No matching open records were returned. Browse the job board to adjust your search.</p>
                 </div>
               ) : (
                 <div className="grid sm:grid-cols-2 gap-3">
@@ -274,7 +283,7 @@ const TraderDashboard = () => {
                     return (
                       <Link key={job.id} to={`/jobs/${job.id}`} className="p-3.5 rounded-xl border border-border hover:border-primary/20 hover:shadow-sm transition-all group">
                         <div className="flex items-start justify-between mb-1.5">
-                          <h3 className="font-medium text-sm text-foreground group-hover:text-primary transition-colors line-clamp-1">{job.title}</h3>
+                          <h3 className="font-medium text-sm text-foreground group-hover:text-primary transition-colors line-clamp-1">{projectListingTitle(job)}</h3>
                           <div className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${si.bg}`}>
                             <StatusIcon className={`h-3 w-3 ${si.color}`} />
                           </div>
@@ -348,25 +357,21 @@ const TraderDashboard = () => {
                 <div className="icon-container icon-container-sm bg-primary/10">
                   <Zap className="h-4 w-4 text-primary" />
                 </div>
-                Recent Activity
+                Work queue
               </CardTitle>
             </CardHeader>
             <CardContent>
               <div className="space-y-3">
                 {[
-                  { text: "New job posted in your area", time: "2 min ago", icon: Briefcase, color: "bg-info/10 text-info" },
-                  { text: "Quote accepted by customer", time: "1 hr ago", icon: CheckCircle, color: "bg-success/10 text-success" },
-                  { text: "Evidence uploaded to site", time: "3 hrs ago", icon: Camera, color: "bg-warning/10 text-warning" },
-                ].map((item, i) => (
-                  <div key={i} className="flex items-start gap-2.5 group">
-                    <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${item.color.split(" ")[0]} mt-0.5`}>
-                      <item.icon className={`h-3.5 w-3.5 ${item.color.split(" ")[1]}`} />
-                    </div>
-                    <div>
-                      <p className="text-xs text-foreground leading-relaxed">{item.text}</p>
-                      <p className="text-[10px] text-muted-foreground">{item.time}</p>
-                    </div>
-                  </div>
+                  { text: "Quotes awaiting a decision", count: stats.pendingQuotes, to: "/jobs", icon: FileText },
+                  { text: "Awarded or active jobs", count: stats.activeJobs, to: "/jobs", icon: CheckCircle },
+                  { text: "Evidence records you uploaded", count: stats.evidenceCount, to: "/site-evidence", icon: Camera },
+                ].map(item => (
+                  <Link key={item.text} to={item.to} className="flex items-center gap-3 rounded-lg border border-border p-3 hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary">
+                    <item.icon className="h-4 w-4 shrink-0 text-primary" />
+                    <span className="text-sm flex-1">{item.text}</span>
+                    <span className="text-sm font-semibold tabular-nums">{item.count}</span>
+                  </Link>
                 ))}
               </div>
             </CardContent>
