@@ -8,6 +8,7 @@ const footerLinks = {
     { label: "Find a Tradesperson", to: "/marketplace" },
     { label: "Post a Job", to: "/post-job" },
     { label: "Browse Jobs", to: "/jobs" },
+    { label: "Property & Commercial Partners", to: "/commercial-partners" },
     { label: "Pricing", to: "/subscription" },
   ],
   "For Trades": [
@@ -79,6 +80,7 @@ const deLabels: Record<string, string> = {
   "Find a Tradesperson": "Handwerker finden",
   "Post a Job": "Auftrag einstellen",
   "Browse Jobs": "Aufträge ansehen",
+  "Property & Commercial Partners": "Immobilien- und Gewerbepartner (UK)",
   Pricing: "Preise",
   "Join as a Trader": "Als Betrieb registrieren",
   Dashboard: "Dashboard",
