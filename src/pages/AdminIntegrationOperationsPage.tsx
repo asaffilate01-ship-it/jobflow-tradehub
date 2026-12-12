@@ -72,7 +72,7 @@ export default function AdminIntegrationOperationsPage() {
     setRunning(false);
     setRetrying(null);
     if (error || data?.error) return toast.error(data?.error ?? error?.message ?? "Integration worker failed");
-    const failed = (data?.results ?? []).filter((result) => result.status === "failed" || result.status === "retry");
+    const failed = (data?.results ?? []).filter((result) => result.status === "failed" || result.status === "retry" || result.status === "unconfirmed");
     if (failed.length) toast.warning(lang === "de" ? `${failed.length} Zustellung(en) benötigen weitere Prüfung` : `${failed.length} delivery attempt(s) still need attention`);
     else toast.success(lang === "de" ? `${data?.processed ?? 0} Ereignis(se) verarbeitet` : `${data?.processed ?? 0} event(s) processed`);
     await load();
@@ -113,7 +113,7 @@ export default function AdminIntegrationOperationsPage() {
     </div>
 
     <section className="space-y-3">
-      <div><h2 className="text-lg font-semibold">Gabley / Immoviq</h2><p className="text-xs text-muted-foreground">{lang === "de" ? "Fehlgeschlagene Ereignisse können nur durch Administratoren zurückgesetzt werden. Idempotenzschlüssel bleiben unverändert." : "Only administrators can reset failed events. Idempotency keys are preserved."}</p></div>
+      <div><h2 className="text-lg font-semibold">Gabley / Immoviq</h2><p className="text-xs text-muted-foreground">{lang === "de" ? "Fehlgeschlagene Ereignisse können nur durch Administratoren zurückgesetzt werden. Idempotenzschlüssel bleiben unverändert. Laufende Ereignisse müssen ggf. vor einem erneuten Versuch abgeglichen werden." : "Only administrators can reset failed events. Idempotency keys are preserved. Processing events may require reconciliation with the receiving system before any retry."}</p></div>
       {loading ? <div className="glass-card h-40 animate-pulse" /> : shownOutbox.length === 0 ? <EmptyState lang={lang} /> : shownOutbox.map((row) => <Card key={row.id} className={row.status === "failed" ? "border-destructive/25" : ""}>
         <CardContent className="flex flex-wrap items-start justify-between gap-4 p-5">
           <div className="min-w-0 space-y-2">

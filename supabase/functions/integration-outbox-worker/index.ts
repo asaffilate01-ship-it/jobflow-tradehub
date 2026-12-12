@@ -51,15 +51,21 @@ Deno.serve(async (req) => {
 
     const results: Array<{ id: string; destination: string; status: string; error?: string }> = [];
     for (const event of pending ?? []) {
-      const { data: claimed } = await admin
+      const { data: claimed, error: claimError } = await admin
         .from("repair_integration_outbox")
         .update({ status: "processing", attempts: event.attempts + 1, last_error: null })
         .eq("id", event.id)
+        .eq("attempts", event.attempts)
         .in("status", ["pending", "retry"])
         .select("id")
         .maybeSingle();
+      if (claimError) {
+        results.push({ id: event.id, destination: event.destination, status: "unconfirmed", error: "Unable to confirm queue claim; no request sent" });
+        continue;
+      }
       if (!claimed) continue;
 
+      let receiverAcknowledged = false;
       try {
         const destination = event.destination as Destination;
         const target = destinationConfig(destination);
@@ -81,26 +87,40 @@ Deno.serve(async (req) => {
             "X-Craftvaro-Signature": `sha256=${signature}`,
           },
           body,
+          redirect: "error",
           signal: AbortSignal.timeout(15_000),
         });
         if (!response.ok) throw new Error(`${destination} webhook returned ${response.status}`);
+        receiverAcknowledged = true;
 
-        await admin.from("repair_integration_outbox").update({
+        const { data: delivered, error: deliveryWriteError } = await admin.from("repair_integration_outbox").update({
           status: "delivered",
           delivered_at: new Date().toISOString(),
           last_error: null,
-        }).eq("id", event.id);
+        }).eq("id", event.id).eq("status", "processing").eq("attempts", event.attempts + 1).select("id").maybeSingle();
+        if (deliveryWriteError || !delivered) {
+          results.push({ id: event.id, destination, status: "unconfirmed", error: "Receiver responded successfully but delivery recording was not confirmed; reconcile before retrying" });
+          continue;
+        }
         results.push({ id: event.id, destination, status: "delivered" });
       } catch (deliveryError) {
+        if (receiverAcknowledged) {
+          results.push({ id: event.id, destination: event.destination, status: "unconfirmed", error: "Receiver responded successfully but recording failed; reconcile before retrying" });
+          continue;
+        }
         const message = deliveryError instanceof Error ? deliveryError.message : String(deliveryError);
         const attempts = event.attempts + 1;
         const failed = attempts >= 8;
         const delayMinutes = Math.min(2 ** attempts, 360);
-        await admin.from("repair_integration_outbox").update({
+        const { data: recorded, error: recordError } = await admin.from("repair_integration_outbox").update({
           status: failed ? "failed" : "retry",
           last_error: message.slice(0, 1000),
           next_attempt_at: new Date(Date.now() + delayMinutes * 60_000).toISOString(),
-        }).eq("id", event.id);
+        }).eq("id", event.id).eq("status", "processing").eq("attempts", event.attempts + 1).select("id").maybeSingle();
+        if (recordError || !recorded) {
+          results.push({ id: event.id, destination: event.destination, status: "unconfirmed", error: "Unable to confirm failure state; reconcile the queue before retrying" });
+          continue;
+        }
         results.push({ id: event.id, destination: event.destination, status: failed ? "failed" : "retry", error: message });
       }
     }
@@ -118,7 +138,9 @@ function destinationConfig(destination: Destination): { url: string; secret: str
   const url = Deno.env.get(`${prefix}_WEBHOOK_URL`);
   const secret = Deno.env.get(`${prefix}_WEBHOOK_SECRET`);
   if (!url || !secret) throw new Error(`${prefix}_WEBHOOK_URL and ${prefix}_WEBHOOK_SECRET must be configured`);
-  return { url, secret };
+  const destinationUrl = new URL(url);
+  if (destinationUrl.protocol !== "https:" || destinationUrl.username || destinationUrl.password || destinationUrl.hash) throw new Error("Integration destination must be HTTPS without credentials or fragments");
+  return { url: destinationUrl.href, secret };
 }
 
 async function authorise(req: Request, admin: ReturnType<typeof createClient>): Promise<Principal> {
