@@ -21,6 +21,7 @@ const TraderDashboard = () => {
   const { user } = useAuth();
   const [stats, setStats] = useState({ activeJobs: 0, pendingQuotes: 0, totalOrders: 0, revenue: 0, completedJobs: 0, evidenceCount: 0 });
   const [recentJobs, setRecentJobs] = useState<any[]>([]);
+  const [leadsError, setLeadsError] = useState("");
   const [recentLogs, setRecentLogs] = useState<any[]>([]);
   const [upcomingMilestones, setUpcomingMilestones] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -35,6 +36,7 @@ const TraderDashboard = () => {
     setLoading(true);
     setFailed(false);
     setLoadedOwner(null);
+    setLeadsError("");
     if (!owner) return;
     const fetchDashboard = async () => {
       try {
@@ -46,10 +48,10 @@ const TraderDashboard = () => {
         const companyIds = companyRes.data?.map(c => c.id) ?? [];
         const [quoteRes, jobRes, awardRes] = await Promise.all([
           companyIds.length ? supabase.from("quotes").select("id,status,total_amount").in("trade_company_id", companyIds) : { data: [], error: null },
-          supabase.from("jobs").select("id,requested_trade,city,project_category,status,created_at,budget_min,budget_max").in("status", ["posted", "quoted"]).order("created_at", { ascending: false }).limit(6),
+          supabase.rpc("list_project_job_previews", { p_job_id: null }),
           companyIds.length ? supabase.from("job_awards").select("job_id").in("trade_company_id", companyIds) : { data: [], error: null },
         ]);
-        if (quoteRes.error || jobRes.error || awardRes.error) throw new Error("Dashboard work unavailable");
+        if (quoteRes.error || awardRes.error) throw new Error("Dashboard work unavailable");
         const awardedJobIds = [...new Set(awardRes.data?.map(a => a.job_id) ?? [])];
         const [milestoneRes, logRes, mediaRes, ownedRes] = await Promise.all([
           awardedJobIds.length ? supabase.from("job_milestones").select("id,title,due_date,status,amount,job_id").in("job_id", awardedJobIds).eq("status", "pending").not("due_date", "is", null).order("due_date", { ascending: true }).limit(5) : { data: [], error: null },
@@ -62,7 +64,8 @@ const TraderDashboard = () => {
         const quotes = quoteRes.data ?? [];
         const ownedJobs = ownedRes.data ?? [];
         setProfile(profileRes.data);
-        setRecentJobs(jobRes.data ?? []);
+        setLeadsError(jobRes.error ? "Lead previews are temporarily unavailable. Your awarded jobs remain accessible." : "");
+        setRecentJobs(jobRes.error ? [] : (jobRes.data ?? []).slice(0, 6));
         setRecentLogs(logRes.data ?? []);
         setUpcomingMilestones(milestoneRes.data ?? []);
         setStats({
@@ -265,6 +268,7 @@ const TraderDashboard = () => {
               </Button>
             </CardHeader>
             <CardContent>
+              {leadsError && <p role="alert" className="mb-3 text-xs text-destructive">{leadsError}</p>}
               {loading ? (
                 <div className="grid sm:grid-cols-2 gap-3">
                   {[1, 2, 3, 4].map((i) => <div key={i} className="skeleton-shimmer h-24" />)}
@@ -273,7 +277,7 @@ const TraderDashboard = () => {
                 <div className="empty-state py-10">
                   <Briefcase className="empty-state-icon" />
                   <p className="empty-state-title">No available jobs</p>
-                  <p className="empty-state-desc">No matching open records were returned. Browse the job board to adjust your search.</p>
+                  <p className="empty-state-desc">{leadsError ? "Lead availability could not be verified. Retry the dashboard when the service is available." : "No matching open records were returned. Browse the job board to adjust your search."}</p>
                 </div>
               ) : (
                 <div className="grid sm:grid-cols-2 gap-3">
