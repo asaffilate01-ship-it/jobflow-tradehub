@@ -9,6 +9,7 @@ describe("role-aware Craftvaro quick navigation", () => {
     const routes = paths([], false);
     expect(routes).toContain("/jobs");
     expect(routes).toContain("/marketplace");
+    expect(routes).toContain("/commercial-partners");
     expect(routes).toContain("/login");
     for (const gated of ["/admin", "/dashboard", "/my-projects", "/driver", "/profile-setup"]) {
       expect(routes).not.toContain(gated);

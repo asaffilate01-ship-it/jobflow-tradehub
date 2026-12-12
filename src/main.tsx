@@ -23,9 +23,13 @@ if ("serviceWorker" in navigator) {
     });
   } else {
     navigator.serviceWorker.getRegistrations().then((regs) => {
-      regs.forEach((r) => r.unregister());
-      if (regs.length && "caches" in window) {
-        caches.keys().then((keys) => keys.forEach((k) => caches.delete(k)));
+      const craftvaroRegs = regs.filter(r => {
+        const worker = r.active ?? r.waiting ?? r.installing;
+        return worker && new URL(worker.scriptURL).pathname === "/sw.js";
+      });
+      craftvaroRegs.forEach((r) => r.unregister());
+      if ("caches" in window) {
+        caches.keys().then((keys) => keys.filter(k => k.startsWith("craftvaro-")).forEach((k) => caches.delete(k)));
       }
     }).catch(() => {});
   }

@@ -22,6 +22,7 @@ import AgentLayout from "./components/AgentLayout";
 import AdminLayout from "./components/AdminLayout";
 
 const PropertyProjectsPage = lazyWithRetry(() => import("./pages/PropertyProjectsPage"));
+const CommercialPartnersPage = lazyWithRetry(() => import("./pages/CommercialPartnersPage"));
 const ProjectOpportunitiesPage = lazyWithRetry(() => import("./pages/ProjectOpportunitiesPage"));
 const SubcontractorsPage = lazyWithRetry(() => import("./pages/SubcontractorsPage"));
 const BusinessPerformancePage = lazyWithRetry(() => import("./pages/BusinessPerformancePage"));
@@ -163,6 +164,7 @@ const App = () => (
             {/* Public / Customer layout (top nav) */}
             <Route element={<AppLayout />}>
               <Route path="/property-projects" element={<PropertyProjectsPage />} />
+              <Route path="/commercial-partners" element={<CommercialPartnersPage />} />
               <Route path="/funding-opportunities" element={<ProtectedRoute><ProjectOpportunitiesPage /></ProtectedRoute>} />
               <Route path="/" element={<LandingPage />} />
               <Route path="/marketplace" element={<MarketplacePage />} />
